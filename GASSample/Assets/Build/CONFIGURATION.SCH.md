@@ -1,0 +1,136 @@
+# 配置资产
+
+[English](CONFIGURATION.md)
+
+Build 配置资产是 `BuildData` Profile 引用的持久化 `ScriptableObject`。Profile 拥有 Recipe；每个 Invocation 拥有由 Step 或 Provider 声明的一份强类型配置。
+
+## 所有权
+
+| 层级 | Owner | 数据 |
+| --- | --- | --- |
+| Profile | `BuildData` | 产品身份、Scene、Invocation Graph、Incrementality |
+| Step 配置 | `BuildRecipeInvocation.configuration` | Step 或 Provider 设置 |
+| Player Extension Selection | `PlayerBuildExtensionSelection` | 有序 Extension Marker |
+| Vendor Settings | `ProjectSettings` 或 Provider 自有资产 | 算法、Key、Package Rule、平台设置 |
+
+配置资产保存选择与策略。Vendor Secret 和大规模规则仍由 Vendor-owned Settings 管理。
+
+## Create 菜单
+
+| 菜单 | 类型 | 默认资产名 |
+| --- | --- | --- |
+| `CycloneGames/Build/Profiles/Build Profile` | `BuildData` | `BuildData` |
+| `CycloneGames/Build/Content/Addressables` | `AddressablesBuildConfiguration` | `AddressablesBuildConfiguration` |
+| `CycloneGames/Build/Content/YooAsset` | `YooAssetBuildConfiguration` | `YooAssetBuildConfiguration` |
+| `CycloneGames/Build/Hot Update/HybridCLR` | `HybridCLRBuildConfiguration` | `HybridCLRBuildConfiguration` |
+| `CycloneGames/Build/Hot Update/HybridCLR + Obfuz` | `HybridCLRObfuzBuildConfiguration` | `HybridCLRObfuzBuildConfiguration` |
+| `CycloneGames/Build/Validation/Asset Path Audit` | `AssetPathAuditConfiguration` | `AssetPathAuditConfiguration` |
+| `CycloneGames/Build/Validation/Data Table` | `DataTableValidationConfiguration` | `DataTableValidationConfiguration` |
+| `CycloneGames/Build/Player Extensions/Selection` | `PlayerBuildExtensionSelection` | `PlayerBuildExtensionSelection` |
+| `CycloneGames/Build/Runtime/Version Info Data` | `VersionInfoData` | `VersionInfoData` |
+
+默认资产名与主类型一致。具体实例可按环境重命名，例如 `WindowsRelease.asset` 或 `WindowsContentUpdate.asset`。
+
+## 从 Invocation 创建
+
+### 不带 Extension 的 Player
+
+`player` Configuration 留空。空配置会构建不带 Extension Adapter 的正常 Player。
+
+### 必需的 Step 配置
+
+1. 选择已启用的 `asset-content`、`hot-update` 或自定义 Invocation。
+2. 点击 Invocation 卡片上的 **Create**。
+3. 声明类型为 abstract 时，选择具体 Provider。
+4. 将资产保存到 `Assets/` 下。
+
+资产创建、验证和 Invocation 引用写入在同一次操作中完成。
+
+### Player Extension Selection
+
+1. 在 `player` Invocation 点击 **Add optional**。
+2. 创建或选择 `PlayerBuildExtensionSelection`。
+3. 在 **Ordered Player Extensions** 中添加 Provider Marker。
+4. 保存 Profile、Selection、Marker 和 Vendor Settings。
+
+Extension Adapter 按 Selection 顺序启动，并在 `BuildPlayer` 后按相反顺序释放。
+
+## Asset Factory 契约
+
+`BuildConfigurationAssetFactory` 会验证：
+
+- 类型继承 `ScriptableObject`。
+- 类型具体且可构造。
+- 类型是同名 `.cs` 文件的主类。
+- 保存后的资产包含可解析的 `m_Script` GUID。
+- 目标路径是 `Assets/` 下的项目相对路径。
+- 目标目录存在且没有同名资产。
+- 验证或赋值失败时删除刚创建的资产。
+
+## Inspector 契约
+
+最具体的 `[CustomEditor]` 拥有布局。开放 Provider 基类使用 fallback Editor，因此第三方配置无需修改 Build Package 即可编辑。
+
+| Contract | Inspector |
+| --- | --- |
+| `HotUpdateBuildConfiguration` | Provider 通用 fallback |
+| `AssetContentBuildConfiguration` | Provider 通用 fallback |
+| `PlayerBuildExtensionConfiguration` | Marker 共享 Inspector |
+| `YooAssetCryptographyConfiguration` | Cryptography 通用 fallback |
+| `HybridCLRBuildConfiguration` | 专用 Inspector 与 Provider-Specific Fields |
+
+专用 Editor 声明自己负责的字段；`BuildInspectorSerializedFields` 再从当前具体类型中发现其余可见 Serialized Field 并只绘制一次，包括父类与子类 `[SerializeField]`。`[HideInInspector]` 与 `m_Script` 会被排除。
+
+Sealed 配置不参与子类 fallback。封闭运行时 Contract 应保持 sealed。
+
+## 接线审计
+
+打开：
+
+```text
+Build > Pipeline > Configuration Assets
+```
+
+| 状态 | 含义 |
+| --- | --- |
+| `ROOT` | `BuildData` Profile |
+| `WIRED` | 至少被一个 Profile 引用 |
+| `ORPHAN` | 没有 Profile 引用 |
+| `BROKEN` | `MonoScript` 引用缺失或无效 |
+
+每个配置资产的 Inspector 也显示相同的所有权信息。
+
+## 新增配置类型
+
+```csharp
+[BuildConfigurationAuthoring(
+    BuildConfigurationRole.StepConfiguration,
+    OwnerStepTypeId = "my-step",
+    Purpose = "Configures the my-step invocation.",
+    WiringHint = "Assign to an enabled my-step invocation.")]
+[CreateAssetMenu(
+    menuName = "CycloneGames/Build/Validation/My Step",
+    fileName = "MyStepConfiguration")]
+public sealed class MyStepConfiguration : ScriptableObject
+{
+    [SerializeField] private string profile = "default";
+}
+```
+
+要求：
+
+1. 类名与 `.cs` 文件名一致。
+2. Step Registration 接受该配置类型。
+3. Step 通过 `GetConfiguration<T>()` 读取配置。
+4. 配置缺失或无效时，在 Unity 状态修改前由 Preflight 拒绝。
+
+## 故障排查
+
+| 现象 | 处理 |
+| --- | --- |
+| `Configuration is required` | 创建并分配声明的类型 |
+| Type mismatch | 替换为 Provider 对应的配置类型 |
+| `BROKEN` | 修正类名与文件名后重建资产 |
+| `ORPHAN` | 分配给目标 Invocation 或删除 |
+| 保存路径被拒绝 | 使用 `Assets/` 下已存在的项目相对目录 |
+| Player Extension 不可用 | 安装 Package 并等待 Editor Adapter 编译 |

@@ -2,17 +2,15 @@ using UnityEngine;
 
 namespace Build.Pipeline.Editor
 {
-    /// <summary>
-    /// Authoring for the <c>asset-path-audit</c> step. The step is optional because
-    /// the scan covers a full asset tree, but the names it rejects are the ones that
-    /// fail later and less legibly: inside a Player, an archive index, a CDN upload,
-    /// or a case-sensitive CI checkout.
-    ///
-    /// <c>Assets/StreamingAssets</c> is always audited strictly and does not depend on
-    /// this asset: Unity copies that tree verbatim into the Player, so the Player
-    /// preflight rejects unportable names there whether or not this step is selected.
-    /// </summary>
-    [CreateAssetMenu(menuName = "CycloneGames/Build/Asset Path Audit Config")]
+    // StreamingAssets is checked by the Player preflight independently of this asset.
+    [BuildConfigurationAuthoring(
+        BuildConfigurationRole.StepConfiguration,
+        OwnerStepTypeId = "asset-path-audit",
+        Purpose = "Optional tuning for the portable asset-path audit step. Assets/StreamingAssets is always audited strictly, with or without this asset.",
+        WiringHint = "Assign this asset to an enabled 'asset-path-audit' invocation. The step also works with a null configuration (built-in defaults).")]
+    [CreateAssetMenu(
+        menuName = "CycloneGames/Build/Validation/Asset Path Audit",
+        fileName = "AssetPathAuditConfiguration")]
     public sealed class AssetPathAuditConfiguration : ScriptableObject
     {
         [Tooltip("Scan the whole Assets tree. Non-ASCII findings are warnings unless 'Fail On Project Asset Non-ASCII' is enabled.")]
@@ -24,7 +22,7 @@ namespace Build.Pipeline.Editor
         [Tooltip("Reject entries whose composed path exceeds the Win32 MAX_PATH budget that the Unity toolchain and Windows build agents still enforce.")]
         public bool enforceWin32PathBudget = true;
 
-        [Tooltip("Fail the build on any finding. Disable to publish the same findings as warnings while a project migrates. Assets/StreamingAssets names still fail the Player preflight.")]
+        [Tooltip("Fail the build on any finding. Disable to report the same findings as warnings during adoption. Assets/StreamingAssets names still fail the Player preflight.")]
         public bool failBuildOnViolation = true;
 
         [Tooltip("Total entry budget for one audit run. 0 uses the built-in default (200000). The audit fails when the budget is exhausted instead of passing on a partial scan, so raise this only when the asset tree legitimately exceeds it.")]

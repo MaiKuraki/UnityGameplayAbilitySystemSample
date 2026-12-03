@@ -1,0 +1,138 @@
+# Configuration Assets
+
+[简体中文](CONFIGURATION.SCH.md)
+
+Build configuration assets are persistent `ScriptableObject` assets referenced by a `BuildData` profile. The profile owns the recipe; each invocation owns one typed configuration supplied by its registered step or provider.
+
+## Ownership
+
+| Level | Owner | Data |
+| --- | --- | --- |
+| Profile | `BuildData` | Product identity, scenes, invocation graph, incrementality |
+| Step configuration | `BuildRecipeInvocation.configuration` | Provider or step settings |
+| Player extension selection | `PlayerBuildExtensionSelection` | Ordered extension markers |
+| Vendor settings | `ProjectSettings` or provider-owned assets | Algorithms, keys, package rules, platform settings |
+
+Configuration assets contain selection and policy. Vendor secrets and large rule sets remain in vendor-owned settings.
+
+## Create menu
+
+| Menu | Type | Default asset name |
+| --- | --- | --- |
+| `CycloneGames/Build/Profiles/Build Profile` | `BuildData` | `BuildData` |
+| `CycloneGames/Build/Content/Addressables` | `AddressablesBuildConfiguration` | `AddressablesBuildConfiguration` |
+| `CycloneGames/Build/Content/YooAsset` | `YooAssetBuildConfiguration` | `YooAssetBuildConfiguration` |
+| `CycloneGames/Build/Hot Update/HybridCLR` | `HybridCLRBuildConfiguration` | `HybridCLRBuildConfiguration` |
+| `CycloneGames/Build/Hot Update/HybridCLR + Obfuz` | `HybridCLRObfuzBuildConfiguration` | `HybridCLRObfuzBuildConfiguration` |
+| `CycloneGames/Build/Validation/Asset Path Audit` | `AssetPathAuditConfiguration` | `AssetPathAuditConfiguration` |
+| `CycloneGames/Build/Validation/Data Table` | `DataTableValidationConfiguration` | `DataTableValidationConfiguration` |
+| `CycloneGames/Build/Player Extensions/Selection` | `PlayerBuildExtensionSelection` | `PlayerBuildExtensionSelection` |
+| `CycloneGames/Build/Runtime/Version Info Data` | `VersionInfoData` | `VersionInfoData` |
+
+Default asset names match the primary type. Rename concrete instances by environment, for example `WindowsRelease.asset` or `WindowsContentUpdate.asset`.
+
+## Create from an invocation
+
+### Player without extensions
+
+Leave the `player` configuration empty. A null configuration builds a normal Player without extension adapters.
+
+### Required step configuration
+
+1. Select an enabled `asset-content`, `hot-update`, or custom invocation.
+2. Click **Create** on the invocation card.
+3. Choose a concrete provider when the declared configuration type is abstract.
+4. Save the asset below `Assets/`.
+
+The asset is created, validated, and assigned to the invocation in one operation.
+
+### Player extension selection
+
+1. Click **Add optional** on the `player` invocation.
+2. Create or select a `PlayerBuildExtensionSelection`.
+3. Add provider markers from **Ordered Player Extensions**.
+4. Save the profile, selection, marker, and vendor settings.
+
+Extension adapters begin in selection order and dispose in reverse order after `BuildPlayer`.
+
+## Asset factory contract
+
+`BuildConfigurationAssetFactory` enforces:
+
+- The assigned type derives from `ScriptableObject`.
+- The type is concrete and constructible.
+- The type is the primary class of a same-named `.cs` file.
+- The saved asset contains a resolvable `m_Script` GUID.
+- The destination is a project-relative path below `Assets/`.
+- The destination folder exists and does not contain an existing asset.
+- Validation or assignment failure rolls back the newly created asset.
+
+## Inspector contract
+
+The most specific `[CustomEditor]` owns the layout. Open provider base types use fallback Editors, so a third-party configuration remains editable without modifying the Build package.
+
+| Contract | Inspector |
+| --- | --- |
+| `HotUpdateBuildConfiguration` | Generic provider fallback |
+| `AssetContentBuildConfiguration` | Generic provider fallback |
+| `PlayerBuildExtensionConfiguration` | Shared marker Inspector |
+| `YooAssetCryptographyConfiguration` | Generic cryptography fallback |
+| `HybridCLRBuildConfiguration` | Specialized Inspector plus provider-specific fields |
+
+Specialized Editors declare fields they draw. `BuildInspectorSerializedFields` draws every remaining visible serialized field once, including inherited and subclass `[SerializeField]` members. It ignores `[HideInInspector]` and `m_Script`.
+
+Sealed configuration types do not support subclass fallback. Keep closed runtime contracts sealed.
+
+## Wiring audit
+
+Open:
+
+```text
+Build > Pipeline > Configuration Assets
+```
+
+The audit reports:
+
+| State | Meaning |
+| --- | --- |
+| `ROOT` | A `BuildData` profile |
+| `WIRED` | Reachable from at least one profile |
+| `ORPHAN` | No profile reaches the asset |
+| `BROKEN` | Missing or invalid `MonoScript` reference |
+
+The same ownership information appears in each configuration Inspector.
+
+## Add a configuration type
+
+```csharp
+[BuildConfigurationAuthoring(
+    BuildConfigurationRole.StepConfiguration,
+    OwnerStepTypeId = "my-step",
+    Purpose = "Configures the my-step invocation.",
+    WiringHint = "Assign to an enabled my-step invocation.")]
+[CreateAssetMenu(
+    menuName = "CycloneGames/Build/Validation/My Step",
+    fileName = "MyStepConfiguration")]
+public sealed class MyStepConfiguration : ScriptableObject
+{
+    [SerializeField] private string profile = "default";
+}
+```
+
+Requirements:
+
+1. The class and `.cs` file names match.
+2. The asset type is accepted by the step registration.
+3. The step consumes the configuration through `GetConfiguration<T>()`.
+4. Invalid or missing configuration fails preflight before Unity state changes.
+
+## Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| `Configuration is required` | Create and assign the declared type |
+| Type mismatch | Replace the asset with the provider-specific type |
+| `BROKEN` | Recreate the asset after fixing the class/file name |
+| `ORPHAN` | Assign the asset to the intended invocation or delete it |
+| Save path rejected | Use an existing project-relative directory below `Assets/` |
+| Player extension unavailable | Install the package and compile its Editor adapter |
