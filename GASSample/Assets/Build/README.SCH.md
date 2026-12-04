@@ -64,7 +64,8 @@ Quick Setup 提供常用 Invocation 组合：
 | `Content + Hot Update` | Hot Update，然后 Content |
 | `Hot Update Only` | Hot Update |
 
-只有需要自定义 Step Type、多个 Provider 实例或非标准依赖时才使用 `Advanced DAG & CI`。
+`Build Steps & Routing` 是唯一的 Invocation 编辑入口，用于分配配置，并处理自定义 Step Type、
+多个 Provider 实例或非标准依赖。
 
 ### 5. 分配 Step 配置
 
@@ -81,10 +82,12 @@ Quick Setup 提供常用 Invocation 组合：
 
 Inspector 操作：
 
-- **Run Saved Recipe**：执行所有 enabled Invocation。
-- **Release** / **Development**：应用对应 Player 选项。
-- **Focused Output**：运行非 Player Root 及其 `Required` 闭包。
-- **Exact Invocation**：运行指定 Invocation 及其 `Required` 闭包。
+- **Run Saved Recipe / Distributable**：包含 `Qualified Release` 与平台导出操作。
+- **Run Saved Recipe / Local Validation**：包含 `Development` 与 `Local Release Preview`。
+- **Focused Builds**：默认折叠，运行有界输出且不修改 Profile。
+- **Exact Invocation**：展开 `Required` 闭包，`If Selected` 依赖仍保持可选。
+
+未保存的 Profile 或配置资产会阻止所有构建操作，应先保存这些 Authoring 资产。
 
 命令行入口：
 
@@ -103,6 +106,12 @@ Inspector 操作：
 ```
 
 `-buildTarget` 同时是 Unity 启动目标和管线目标。Entry Point 负责进程退出码，不需要附加 `-quit`。
+
+### Standalone 输出
+
+Standalone Player 构建期间会临时关闭 Unity 的 **Create Visual Studio Solution**，构建后恢复原值。如果声明的可执行文件或输出文件夹没有生成，发布阶段会失败。
+
+CI Artifact Rule 只应发布最终 Player 输出。如果输出文件数超过 Server 的 Artifact 数量限制，应把输出目录发布为单个压缩包，而不是逐个发布文件。
 
 ## 核心模型
 
@@ -170,6 +179,7 @@ Runner 依次执行：
 | `player` | 通过 `BuildPipeline.BuildPlayer` 构建 Unity Player |
 | `asset-content` | 通过 `AssetContentBuildConfiguration` 构建 Provider 内容 |
 | `hot-update` | 通过 `HotUpdateBuildConfiguration` 构建热更新程序集 |
+| `atlas-pipeline` | 通过 `AtlasPipelineBuildConfiguration` 准备 Atlas 内容 |
 | `asset-path-audit` | 拒绝 Player、CDN 或 Windows 构建主机无法安全处理的路径 |
 
 Player Extension 按 Selection 顺序启动，并在 `BuildPlayer` 之后按相反顺序释放。
@@ -179,13 +189,14 @@ Player Extension 按 Selection 顺序启动，并在 `BuildPlayer` 之后按相�
 | 集成 | Package | 文档 |
 | --- | --- | --- |
 | Addressables | `com.unity.addressables` | [Addressables](Editor/BuildPipeline/Integrations/Addressables/README.SCH.md) |
+| CycloneGames Atlas Pipeline | `com.cyclone-games.atlas-pipeline` | [Atlas Pipeline](Editor/BuildPipeline/Integrations/AtlasPipeline/README.SCH.md) |
 | YooAsset 3 | `com.tuyoogame.yooasset` `[3.0.6,4.0.0)` | [YooAsset 3](Editor/BuildPipeline/Integrations/YooAsset3/README.SCH.md) |
 | HybridCLR | `com.code-philosophy.hybridclr` | [HybridCLR](Editor/BuildPipeline/Integrations/HybridCLR/README.SCH.md) |
 | HybridCLR + Obfuz | HybridCLR、Obfuz、Obfuz4HybridCLR | [HybridCLR + Obfuz](Editor/BuildPipeline/Integrations/HybridCLRObfuz/README.SCH.md) |
 | Obfuz Player 程序集混淆 | `com.code-philosophy.obfuz` | [Obfuz Player](Editor/BuildPipeline/Integrations/Obfuz/README.SCH.md) |
 | Performance Testing Guard | `com.unity.test-framework.performance` | [Performance Testing](Editor/BuildPipeline/Integrations/PerformanceTesting/README.SCH.md) |
 
-可选 Package 由独立程序集和 Version Define 隔离。核心 `Build.Pipeline.Editor` 不包含这些 Vendor 的编译期依赖。
+需要 Package 编译期类型的可选集成由独立程序集引用和 Version Define 隔离。`atlas-pipeline` 与 Provider 无关；CycloneGames Provider 通过反射解析，因此 Package 缺失时 Step 仍然存在，仅在启用该 Provider 后报告校验错误。
 
 ## 输出与证据
 
@@ -232,11 +243,13 @@ Pending Transaction 状态位于 `.buildpipeline/transactions`。进程中断后
 | 新 Build Step | `IBuildStep` 与 `[BuildStepRegistration]` |
 | Asset Content Provider | `AssetContentBuildConfiguration` 与 `IAssetContentBuildAdapter` |
 | Hot Update Provider | `HotUpdateBuildConfiguration` 与 `IHotUpdateBuildAdapter` |
+| Atlas Pipeline Provider | `AtlasPipelineBuildConfiguration` 与 `IAtlasPipelineBuildAdapter` |
 | Player Build Extension | `PlayerBuildExtensionConfiguration` 与 `IPlayerBuildExtensionAdapter` |
 | Player 全局不变量 | `IPlayerBuildEnvironmentGuard` |
 | Durable Recovery | `IBuildRecoveryParticipant` 与 `[BuildRecoveryRegistration]` |
 
-可选 Provider 使用独立 Editor Assembly、显式引用和 `versionDefines`。核心 Contract 不暴露 Vendor 类型。
+可选 Provider 使用独立 Editor Assembly。需要 Package 类型时可以用显式引用和
+`versionDefines`；Package 可选时也可以用反射。核心 Contract 不暴露 Vendor 类型。
 
 ## 命令行参数
 
@@ -289,6 +302,7 @@ Pending Transaction 状态位于 `.buildpipeline/transactions`。进程中断后
 - [配置资产](CONFIGURATION.SCH.md)
 - [集成兼容](COMPATIBILITY.SCH.md)
 - [Addressables](Editor/BuildPipeline/Integrations/Addressables/README.SCH.md)
+- [Atlas Pipeline](Editor/BuildPipeline/Integrations/AtlasPipeline/README.SCH.md)
 - [YooAsset 3](Editor/BuildPipeline/Integrations/YooAsset3/README.SCH.md)
 - [HybridCLR](Editor/BuildPipeline/Integrations/HybridCLR/README.SCH.md)
 - [HybridCLR + Obfuz](Editor/BuildPipeline/Integrations/HybridCLRObfuz/README.SCH.md)

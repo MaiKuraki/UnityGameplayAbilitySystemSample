@@ -1,4 +1,6 @@
+using System;
 using System.Threading;
+using CycloneGames.InputSystem.Runtime;
 using CycloneGames.UIFramework.Runtime;
 using Cysharp.Threading.Tasks;
 using GASSample.UI;
@@ -14,16 +16,27 @@ namespace GASSample.Gameplay
     {
         private readonly PlayerSpawner playerSpawner;
         private readonly IUIService uiService;
+        private readonly InputManager inputManager;
 
-        public GASSampleGameplayEntryPoint(PlayerSpawner playerSpawner, IUIService uiService)
+        public GASSampleGameplayEntryPoint(
+            PlayerSpawner playerSpawner,
+            IUIService uiService,
+            InputManager inputManager)
         {
             this.playerSpawner = playerSpawner;
             this.uiService = uiService;
+            this.inputManager = inputManager;
         }
 
         public async UniTask StartAsync(CancellationToken cancellation)
         {
-            playerSpawner.Spawn();
+            IInputPlayer inputPlayer = inputManager.GetInputPlayer(0);
+            if (inputPlayer == null)
+            {
+                throw new InvalidOperationException("Local player 0 is not available.");
+            }
+
+            playerSpawner.Spawn(inputPlayer);
 
             await uiService.OpenAsync(UIWindowName.GameplayHUD, cancellationToken: cancellation);
 

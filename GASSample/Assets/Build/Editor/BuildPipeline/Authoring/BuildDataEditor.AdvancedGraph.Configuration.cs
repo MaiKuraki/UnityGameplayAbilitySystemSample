@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using Build.Data;
 using UnityEditor;
 using UnityEditorInternal;
@@ -18,10 +17,19 @@ namespace Build.Pipeline.Editor
                 return null;
             }
 
-            return stepDescriptors.FirstOrDefault(descriptor => string.Equals(
-                descriptor.StepTypeId,
-                stepTypeId,
-                StringComparison.OrdinalIgnoreCase));
+            for (int index = 0; index < stepDescriptors.Count; index++)
+            {
+                BuildStepDescriptor descriptor = stepDescriptors[index];
+                if (string.Equals(
+                        descriptor.StepTypeId,
+                        stepTypeId,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return descriptor;
+                }
+            }
+
+            return null;
         }
 
         private void ShowCreateStepConfigurationMenu(
@@ -62,6 +70,28 @@ namespace Build.Pipeline.Editor
             }
 
             foreach (HotUpdateProviderDescriptor provider in hotUpdateProviderDescriptors)
+            {
+                if (!descriptor.ConfigurationType.IsAssignableFrom(
+                        provider.ConfigurationType))
+                {
+                    continue;
+                }
+
+                int capturedIndex = stepIndex;
+                Type capturedType = provider.ConfigurationType;
+                string capturedName = provider.DisplayName;
+                menu.AddItem(
+                    new GUIContent(provider.DisplayName),
+                    on: false,
+                    () => CreateStepConfiguration(
+                        capturedIndex,
+                        capturedType,
+                        capturedName));
+                count++;
+            }
+
+            foreach (AtlasPipelineProviderDescriptor provider in
+                     atlasPipelineProviderDescriptors)
             {
                 if (!descriptor.ConfigurationType.IsAssignableFrom(
                         provider.ConfigurationType))

@@ -64,7 +64,8 @@ Quick Setup creates the common invocation sets:
 | `Content + Hot Update` | Hot Update, then Content |
 | `Hot Update Only` | Hot Update |
 
-Use `Advanced DAG & CI` only for custom step types, multiple provider instances, or non-standard dependencies.
+`Build Steps & Routing` is the only invocation editing surface. Use it to assign configurations
+and to handle custom step types, multiple provider instances, or non-standard dependencies.
 
 ### 5. Assign step configurations
 
@@ -81,10 +82,12 @@ Create configuration assets from the owning invocation card. The reference and a
 
 Inspector actions:
 
-- **Run Saved Recipe** runs every enabled invocation.
-- **Release** and **Development** apply the corresponding Player options.
-- **Focused Output** runs a non-Player root and its `Required` closure.
-- **Exact Invocation** runs one selected invocation and its `Required` closure.
+- **Run Saved Recipe / Distributable** contains `Qualified Release` and platform export actions.
+- **Run Saved Recipe / Local Validation** contains `Development` and `Local Release Preview`.
+- **Focused Builds** is collapsed by default and runs a bounded output without modifying the profile.
+- **Exact Invocation** expands its `Required` closure and leaves `If Selected` dependencies optional.
+
+Unsaved profile or configuration assets block every build action. Save those authoring assets first.
 
 Command-line entry point:
 
@@ -103,6 +106,12 @@ Command-line entry point:
 ```
 
 `-buildTarget` is both Unity's startup target and the requested pipeline target. The entry point owns the process exit code, so `-quit` is not required.
+
+### Standalone output
+
+Standalone Player builds temporarily disable Unity's **Create Visual Studio Solution** setting and restore the previous value after the build. Publication fails if the declared executable or output folder is not produced.
+
+CI artifact rules should publish only the final Player output. If the server artifact-count limit is below the output file count, publish the output directory as one archive instead of every file.
 
 ## Core model
 
@@ -170,6 +179,7 @@ Execution is serial because Unity settings, `AssetDatabase`, Player settings, an
 | `player` | Build a Unity Player through `BuildPipeline.BuildPlayer` |
 | `asset-content` | Build provider-owned content through an `AssetContentBuildConfiguration` |
 | `hot-update` | Build provider-owned hot-update assemblies through a `HotUpdateBuildConfiguration` |
+| `atlas-pipeline` | Prepare Atlas content through an `AtlasPipelineBuildConfiguration` |
 | `asset-path-audit` | Reject names and paths that fail supported Player, CDN, or Windows build hosts |
 
 Player extension markers run in selection order and are disposed in reverse order after `BuildPlayer`.
@@ -179,13 +189,14 @@ Player extension markers run in selection order and are disposed in reverse orde
 | Integration | Package | Documentation |
 | --- | --- | --- |
 | Addressables | `com.unity.addressables` | [Addressables](Editor/BuildPipeline/Integrations/Addressables/README.md) |
+| CycloneGames Atlas Pipeline | `com.cyclone-games.atlas-pipeline` | [Atlas Pipeline](Editor/BuildPipeline/Integrations/AtlasPipeline/README.md) |
 | YooAsset 3 | `com.tuyoogame.yooasset` `[3.0.6,4.0.0)` | [YooAsset 3](Editor/BuildPipeline/Integrations/YooAsset3/README.md) |
 | HybridCLR | `com.code-philosophy.hybridclr` | [HybridCLR](Editor/BuildPipeline/Integrations/HybridCLR/README.md) |
 | HybridCLR + Obfuz | HybridCLR, Obfuz, Obfuz4HybridCLR | [HybridCLR + Obfuz](Editor/BuildPipeline/Integrations/HybridCLRObfuz/README.md) |
 | Obfuz Player assembly obfuscation | `com.code-philosophy.obfuz` | [Obfuz Player](Editor/BuildPipeline/Integrations/Obfuz/README.md) |
 | Performance Testing guard | `com.unity.test-framework.performance` | [Performance Testing](Editor/BuildPipeline/Integrations/PerformanceTesting/README.md) |
 
-Optional packages are version-gated by their assemblies. The core `Build.Pipeline.Editor` assembly has no compile-time dependency on these vendors.
+Optional integrations that require compile-time package types are isolated by assembly references and version defines. `atlas-pipeline` is provider-neutral. The CycloneGames provider is resolved through reflection, so the step remains available when that package is absent and reports a validation error only when the provider is enabled.
 
 ## Outputs and evidence
 
@@ -232,11 +243,12 @@ Do not delete journals, ownership markers, backups, or output sidecars manually.
 | New build step | `IBuildStep` and `[BuildStepRegistration]` |
 | Asset-content provider | `AssetContentBuildConfiguration` and `IAssetContentBuildAdapter` |
 | Hot-update provider | `HotUpdateBuildConfiguration` and `IHotUpdateBuildAdapter` |
+| Atlas Pipeline provider | `AtlasPipelineBuildConfiguration` and `IAtlasPipelineBuildAdapter` |
 | Player build extension | `PlayerBuildExtensionConfiguration` and `IPlayerBuildExtensionAdapter` |
 | Global Player invariant | `IPlayerBuildEnvironmentGuard` |
 | Durable recovery | `IBuildRecoveryParticipant` and `[BuildRecoveryRegistration]` |
 
-Optional providers live in separate Editor assemblies with explicit references and `versionDefines`. The core contracts contain no vendor types.
+Optional providers live in separate Editor assemblies. They may use direct assembly references with `versionDefines`, or reflection when the package is optional. The core contracts contain no vendor types.
 
 ## Command-line reference
 
@@ -289,6 +301,7 @@ Unknown `-pipeline*` options, duplicate non-repeatable options, incomplete value
 - [Configuration assets](CONFIGURATION.md)
 - [Integration compatibility](COMPATIBILITY.md)
 - [Addressables](Editor/BuildPipeline/Integrations/Addressables/README.md)
+- [Atlas Pipeline](Editor/BuildPipeline/Integrations/AtlasPipeline/README.md)
 - [YooAsset 3](Editor/BuildPipeline/Integrations/YooAsset3/README.md)
 - [HybridCLR](Editor/BuildPipeline/Integrations/HybridCLR/README.md)
 - [HybridCLR + Obfuz](Editor/BuildPipeline/Integrations/HybridCLRObfuz/README.md)

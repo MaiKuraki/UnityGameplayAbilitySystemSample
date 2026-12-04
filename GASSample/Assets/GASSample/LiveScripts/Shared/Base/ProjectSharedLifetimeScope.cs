@@ -1,4 +1,5 @@
 using CycloneGames.AssetManagement.Runtime;
+using CycloneGames.InputSystem.Runtime;
 using CycloneGames.UIFramework.Runtime;
 using CycloneGames.UIFramework.Runtime.Integrations;
 using GASSample.AssetManagement;
@@ -39,6 +40,7 @@ namespace GASSample
 
             builder.Register<IAssetPathBuilderFactory, GASSampleAssetPathBuilderFactory>(Lifetime.Singleton);
             builder.Register<IUIService>(CreateUIService, Lifetime.Singleton);
+            builder.Register(_ => new InputManager(), Lifetime.Singleton).As<InputManager>();
 
             builder.RegisterComponentInNewPrefab(assetResolver, Lifetime.Singleton).UnderTransform(transform);
             builder.RegisterBuildCallback(resolver => resolver.Resolve<AssetResolverForDontDestroy>());

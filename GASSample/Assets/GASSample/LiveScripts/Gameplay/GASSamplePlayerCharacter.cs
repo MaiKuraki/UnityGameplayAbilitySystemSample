@@ -38,13 +38,6 @@ namespace GASSample.Gameplay
         private InputContext gameplayContext;
         private Vector2 moveInput;
 
-        protected override void Awake()
-        {
-            base.Awake();
-
-            TryBindInput();
-        }
-
         protected override void OnDestroy()
         {
             if (gameplayContext != null)
@@ -60,20 +53,14 @@ namespace GASSample.Gameplay
         /// <summary>
         /// Binds the "Gameplay" context: Attack and Move, as declared in StreamingAssets/input_config.yaml.
         /// </summary>
-        private void TryBindInput()
+        public void BindInput(IInputPlayer inputPlayer)
         {
-            if (gameplayContext != null)
+            if (gameplayContext != null || inputPlayer == null)
             {
                 return;
             }
 
-            InputManager manager = InputManager.Instance;
-            inputPlayer = manager != null ? manager.GetInputPlayer(0) : null;
-            if (inputPlayer == null)
-            {
-                return;
-            }
-
+            this.inputPlayer = inputPlayer;
             gameplayContext = new InputContext(InputActions.ActionMaps.PlayerActions, InputActions.Contexts.Gameplay)
                 .AddBinding(inputPlayer.GetButtonObservable(InputActions.Actions.Gameplay_Attack), new ActionCommand(HandleAttackInput))
                 .AddBinding(inputPlayer.GetVector2Observable(InputActions.Actions.Gameplay_Move), new MoveCommand(OnMove));
@@ -88,12 +75,6 @@ namespace GASSample.Gameplay
 
         private void Update()
         {
-            if (gameplayContext == null)
-            {
-                // The input player is created during bootstrap; retry until it exists.
-                TryBindInput();
-            }
-
             transform.Rotate(0f, moveInput.x * turnSpeed * Time.deltaTime, 0f, Space.World);
 
             movementVelocity = transform.forward * (moveInput.y * GetMovementComponent.moveSpeed);

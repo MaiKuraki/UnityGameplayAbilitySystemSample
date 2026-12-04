@@ -1,3 +1,4 @@
+using CycloneGames.InputSystem.Runtime;
 using UnityEngine;
 
 namespace GASSample.Gameplay
@@ -10,13 +11,14 @@ namespace GASSample.Gameplay
     {
         [SerializeField] private GASSamplePlayerCharacter characterPrefab;
 
-        public GASSamplePlayerCharacter Spawn()
+        public GASSamplePlayerCharacter Spawn(IInputPlayer inputPlayer)
         {
             PlayerStart start = FindFirstObjectByType<PlayerStart>();
             Vector3 position = start != null ? start.transform.position : transform.position;
             Quaternion rotation = start != null ? start.transform.rotation : transform.rotation;
 
             GASSamplePlayerCharacter character = Instantiate(characterPrefab, position, rotation);
+            character.BindInput(inputPlayer);
 
             PlayerCamera camera = FindFirstObjectByType<PlayerCamera>();
             if (camera != null)

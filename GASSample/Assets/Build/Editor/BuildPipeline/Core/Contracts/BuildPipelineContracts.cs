@@ -21,6 +21,7 @@ namespace Build.Pipeline.Editor
     {
         public const string HotUpdate = "hot-update";
         public const string AssetContent = "asset-content";
+        public const string AtlasPipeline = "atlas-pipeline";
         public const string Player = "player";
     }
 
@@ -319,7 +320,9 @@ namespace Build.Pipeline.Editor
             IReadOnlyList<BuildStepInvocation> steps,
             BuildSourceCleanlinessPolicy sourceCleanlinessPolicy,
             BuildPurpose purpose,
-            bool replaceExactVersion = false)
+            bool replaceExactVersion = false,
+            IntegrationQualificationPolicy integrationQualificationPolicy =
+                IntegrationQualificationPolicy.AllowPassive)
         {
             CompanyName = companyName ?? string.Empty;
             ProductName = productName ?? string.Empty;
@@ -379,6 +382,18 @@ namespace Build.Pipeline.Editor
             }
 
             SourceCleanlinessPolicy = sourceCleanlinessPolicy;
+            if (integrationQualificationPolicy != IntegrationQualificationPolicy.RequireQualifiedInBatch
+                && integrationQualificationPolicy != IntegrationQualificationPolicy.AllowPassive
+                && integrationQualificationPolicy != IntegrationQualificationPolicy.RequireQualifiedAlways)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(integrationQualificationPolicy),
+                    integrationQualificationPolicy,
+                    "Integration qualification policy must be RequireQualifiedInBatch, " +
+                    "AllowPassive, or RequireQualifiedAlways.");
+            }
+
+            IntegrationQualificationPolicy = integrationQualificationPolicy;
             RequireCleanSource = BuildSourceWorkspacePolicy.RequiresVerifiedClean(
                 batchMode,
                 purpose,
@@ -417,6 +432,7 @@ namespace Build.Pipeline.Editor
         public string ApplicationVersion { get; }
         public BuildIdentityOverride IdentityOverride { get; }
         public BuildSourceCleanlinessPolicy SourceCleanlinessPolicy { get; }
+        public IntegrationQualificationPolicy IntegrationQualificationPolicy { get; }
         public BuildPurpose Purpose { get; }
         public bool ReplaceExactVersion { get; }
         public bool RequireCleanSource { get; }
@@ -642,6 +658,8 @@ namespace Build.Pipeline.Editor
     {
         private readonly Dictionary<string, IHotUpdateBuildAdapter> hotUpdateAdapters =
             new Dictionary<string, IHotUpdateBuildAdapter>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, IAtlasPipelineBuildAdapter> atlasPipelineAdapters =
+            new Dictionary<string, IAtlasPipelineBuildAdapter>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, IAssetContentBuildAdapter> assetContentAdapters =
             new Dictionary<string, IAssetContentBuildAdapter>(StringComparer.OrdinalIgnoreCase);
         private readonly List<AssetContentInvocationResult> contentResults =
@@ -652,7 +670,11 @@ namespace Build.Pipeline.Editor
         private readonly IReadOnlyList<AssetContentInvocationResult> contentResultsView;
         private IReadOnlyList<BuildRecipeProvenanceEntry> recipeProvenance =
             Array.Empty<BuildRecipeProvenanceEntry>();
+        private IReadOnlyList<IntegrationCompatibilityDecision>
+            integrationCompatibilityDecisions =
+                Array.Empty<IntegrationCompatibilityDecision>();
         private bool recipeProvenanceCaptured;
+        private bool integrationCompatibilityCaptured;
         private IReadOnlyList<CompiledBuildStep> plan =
             Array.Empty<CompiledBuildStep>();
         private string playerExtensionFingerprint = string.Empty;
@@ -700,6 +722,9 @@ namespace Build.Pipeline.Editor
         internal IReadOnlyList<IBuildDeferredPublication> DeferredPublications => deferredPublications;
         internal IReadOnlyList<BuildRecipeProvenanceEntry> RecipeProvenance =>
             recipeProvenance;
+        internal IReadOnlyList<IntegrationCompatibilityDecision>
+            IntegrationCompatibilityDecisions =>
+                integrationCompatibilityDecisions;
         internal bool RecipeProvenanceCaptured => recipeProvenanceCaptured;
         internal bool IsSealedForPublication => sealedForPublication;
 
@@ -860,6 +885,38 @@ namespace Build.Pipeline.Editor
             recipeProvenanceCaptured = true;
         }
 
+        internal void SetIntegrationCompatibilityDecisions(
+            IReadOnlyList<IntegrationCompatibilityDecision> decisions)
+        {
+            ThrowIfSealedForPublication(
+                nameof(SetIntegrationCompatibilityDecisions));
+            if (decisions == null)
+            {
+                throw new ArgumentNullException(nameof(decisions));
+            }
+
+            if (integrationCompatibilityCaptured)
+            {
+                throw new InvalidOperationException(
+                    "Integration compatibility decisions were already captured for this build.");
+            }
+
+            var snapshot =
+                new IntegrationCompatibilityDecision[decisions.Count];
+            for (int index = 0; index < decisions.Count; index++)
+            {
+                snapshot[index] = decisions[index]
+                    ?? throw new ArgumentException(
+                        $"Integration compatibility decision at index {index} is null.",
+                        nameof(decisions));
+            }
+
+            integrationCompatibilityDecisions =
+                new ReadOnlyCollection<IntegrationCompatibilityDecision>(
+                    snapshot);
+            integrationCompatibilityCaptured = true;
+        }
+
         public IHotUpdateBuildAdapter ResolveHotUpdateAdapter(
             BuildStepInvocation invocation)
         {
@@ -893,6 +950,47 @@ namespace Build.Pipeline.Editor
                 }
 
                 hotUpdateAdapters.Add(cacheKey, adapter);
+            }
+
+            return adapter;
+        }
+
+        public IAtlasPipelineBuildAdapter ResolveAtlasPipelineAdapter(
+            BuildStepInvocation invocation)
+        {
+            if (invocation == null)
+            {
+                throw new ArgumentNullException(nameof(invocation));
+            }
+
+            AtlasPipelineBuildConfiguration configuration =
+                invocation.GetRequiredConfiguration<AtlasPipelineBuildConfiguration>();
+            string providerId = configuration.ProviderId?.Trim();
+            if (string.IsNullOrWhiteSpace(providerId))
+            {
+                throw new InvalidOperationException(
+                    $"Atlas Pipeline invocation '{invocation.InvocationId}' returned "
+                    + "an empty provider id.");
+            }
+
+            string cacheKey = invocation.InvocationId;
+            if (!atlasPipelineAdapters.TryGetValue(
+                    cacheKey,
+                    out IAtlasPipelineBuildAdapter adapter))
+            {
+                ThrowIfSealedForPublication(nameof(ResolveAtlasPipelineAdapter));
+                adapter = AtlasPipelineBuildAdapterRegistry.ResolveAdapter(providerId);
+                if (adapter != null
+                    && configuration.GetType() != adapter.ConfigurationType)
+                {
+                    throw new InvalidOperationException(
+                        $"Atlas Pipeline provider '{providerId}' expects "
+                        + $"{adapter.ConfigurationType.Name}, but invocation "
+                        + $"'{invocation.InvocationId}' references "
+                        + $"{configuration.GetType().Name}.");
+                }
+
+                atlasPipelineAdapters.Add(cacheKey, adapter);
             }
 
             return adapter;

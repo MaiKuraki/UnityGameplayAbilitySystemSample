@@ -19,11 +19,16 @@ namespace GASSample.Scene
     {
         private readonly IAssetModule assetModule;
         private readonly AssetResolverForDontDestroy assetResolver;
+        private readonly InputManager inputManager;
 
-        public BootEntryPoint(IAssetModule assetModule, AssetResolverForDontDestroy assetResolver)
+        public BootEntryPoint(
+            IAssetModule assetModule,
+            AssetResolverForDontDestroy assetResolver,
+            InputManager inputManager)
         {
             this.assetModule = assetModule;
             this.assetResolver = assetResolver;
+            this.inputManager = inputManager;
         }
 
         public async UniTask StartAsync(CancellationToken cancellation)
@@ -37,7 +42,7 @@ namespace GASSample.Scene
             // The AOT bootstrapper already initialized the package to load this prefab.
             await assetResolver.InitializeAsync(assetModule);
 
-            await InitializeInputAsync();
+            await InitializeInputAsync(cancellation);
 
             await SceneFlow.LoadAsync(assetModule, SceneFlow.Title);
         }
@@ -45,10 +50,9 @@ namespace GASSample.Scene
         /// <summary>
         /// Loads the YAML input configuration from StreamingAssets and joins local player 0.
         /// </summary>
-        private static async UniTask InitializeInputAsync()
+        private async UniTask InitializeInputAsync(CancellationToken cancellation)
         {
-            var manager = InputManager.Instance;
-            if (!manager.IsInitialized)
+            if (!inputManager.IsInitialized)
             {
                 string configUri = UnityFileUri.Create("input_config.yaml", UnityFileLocation.StreamingAssets);
                 InputSystemLoadResult result = await InputSystemLoader.LoadAndInitializeAsync(
@@ -56,7 +60,8 @@ namespace GASSample.Scene
                     configUri,
                     userStore: null,
                     userKey: null,
-                    manager);
+                    inputManager,
+                    cancellationToken: cancellation);
 
                 if (!result.IsSuccess)
                 {
@@ -65,7 +70,7 @@ namespace GASSample.Scene
                 }
             }
 
-            var inputPlayer = manager.GetInputPlayer(0) ?? manager.JoinSinglePlayer(0);
+            IInputPlayer inputPlayer = inputManager.GetInputPlayer(0) ?? inputManager.JoinSinglePlayer(0);
             if (inputPlayer == null)
             {
                 throw new InvalidOperationException("Local player 0 could not join with any device.");

@@ -49,6 +49,11 @@ namespace Build.Pipeline.Editor
         private BuildSourceWorkspaceDecision releaseSourceWorkspaceDecision;
         private BuildSourceWorkspaceDecision developmentSourceWorkspaceDecision;
         private BuildSourceWorkspaceDecision localPreviewSourceWorkspaceDecision;
+        private IReadOnlyList<IntegrationCompatibilityDecision>
+            integrationCompatibilityPreview =
+                Array.Empty<IntegrationCompatibilityDecision>();
+        private int integrationCompatibilityPreviewPolicyValue = int.MinValue;
+        private string integrationCompatibilityPreviewError;
 
         private void InitializeSourceWorkspaceMonitor()
         {
@@ -119,6 +124,7 @@ namespace Build.Pipeline.Editor
             sourceWorkspaceInspectionError = null;
             sourceWorkspaceCapturedAtLabel = "Refresh pending";
             sourceWorkspaceDecisionsValid = false;
+            InvalidateIntegrationCompatibilityPreview();
             Repaint();
         }
 
@@ -298,18 +304,26 @@ namespace Build.Pipeline.Editor
                 showSourceQualification,
                 BuildInspectorUi.SafetyColor,
                 GetSourceQualificationInspectorStatus(),
-                "Read-only source-control evidence and the effective Release, Development, and Local Optimized Preview policies.");
+                "Read-only source-control evidence and the effective Release, Development, and Local Release Preview policies.");
             if (!showSourceQualification)
             {
                 return;
             }
 
             BuildInspectorUi.BeginPanel();
+            BuildInspectorUi.DrawSubsectionLabel(
+                "Policy",
+                addTopSpacing: false);
             BuildInspectorUi.DrawResponsivePropertyField(
                 sourceCleanlinessPolicy,
                 SourceCleanlinessPolicyLabel);
+            BuildInspectorUi.DrawResponsivePropertyField(
+                integrationQualificationPolicy,
+                IntegrationQualificationPolicyLabel);
+            DrawIntegrationCompatibilityPreview();
             RefreshSourceWorkspaceDecisionsIfRequired();
 
+            BuildInspectorUi.DrawSubsectionLabel("Workspace Evidence");
             BuildInspectorUi.DrawStatusRow(
                 "Provider",
                 sourceWorkspaceProviderLabel,
@@ -346,7 +360,7 @@ namespace Build.Pipeline.Editor
                         "Qualified Release",
                         releaseSourceWorkspaceDecision);
                     DrawSourceWorkspaceDecision(
-                        "Local Dirty Release",
+                        "Local Release Preview",
                         localPreviewSourceWorkspaceDecision);
                 }
                 else
@@ -358,7 +372,7 @@ namespace Build.Pipeline.Editor
                 if (!IsDirtyLocalReleasePolicy())
                 {
                     DrawSourceWorkspaceDecision(
-                        "Local Optimized Preview",
+                        "Local Release Preview",
                         localPreviewSourceWorkspaceDecision);
                 }
             }
@@ -373,9 +387,7 @@ namespace Build.Pipeline.Editor
                     "Runner validation",
                     BuildInspectorTone.Warning);
                 BuildInspectorUi.DrawStatusRow(
-                    IsDirtyLocalReleasePolicy()
-                        ? "Local Dirty Release"
-                        : "Local Optimized Preview",
+                    "Local Release Preview",
                     "Local only",
                     BuildInspectorTone.Warning);
             }
@@ -397,11 +409,9 @@ namespace Build.Pipeline.Editor
             }
 
             BuildInspectorUi.DrawMutedText(
-                "Qualified Release, focused non-Development actions, and batch-mode builds require a fresh " +
-                "verified-clean source workspace. Allow Dirty Development is an explicit local exception. " +
-                "Allow Dirty Local Release routes the interactive Release action to an isolated, " +
-                "non-distributable Clean Player. The build runner captures authoritative " +
-                "evidence at preflight and requalifies protected builds again before publication.");
+                "Qualified Release and protected focused builds require verified-clean source. " +
+                "Development and Local Release Preview are explicit local-only exceptions; " +
+                "the runner requalifies protected builds again before publication.");
             BuildInspectorUi.EndPanel();
         }
 
@@ -618,6 +628,106 @@ namespace Build.Pipeline.Editor
                     return BuildInspectorTone.Neutral;
                 default:
                     return BuildInspectorTone.Error;
+            }
+        }
+
+        private void InvalidateIntegrationCompatibilityPreview()
+        {
+            integrationCompatibilityPreview =
+                Array.Empty<IntegrationCompatibilityDecision>();
+            integrationCompatibilityPreviewPolicyValue = int.MinValue;
+            integrationCompatibilityPreviewError = null;
+        }
+
+        private void DrawIntegrationCompatibilityPreview()
+        {
+            var profile = (BuildData)target;
+            int policyValue = (int)profile.IntegrationQualificationPolicy;
+            if (integrationCompatibilityPreviewPolicyValue != policyValue)
+            {
+                integrationCompatibilityPreviewPolicyValue = policyValue;
+                integrationCompatibilityPreviewError = null;
+                try
+                {
+                    integrationCompatibilityPreview =
+                        IntegrationCompatibilityRegistry.ResolveAll(
+                            BuildEnvironmentSnapshot.Capture(
+                                profile.IntegrationQualificationPolicy));
+                }
+                catch (Exception exception)
+                {
+                    integrationCompatibilityPreview =
+                        Array.Empty<IntegrationCompatibilityDecision>();
+                    integrationCompatibilityPreviewError =
+                        "Integration compatibility could not be resolved: "
+                        + exception.Message;
+                }
+            }
+
+            BuildInspectorUi.DrawSubsectionLabel("Integration Safety");
+            if (!string.IsNullOrEmpty(integrationCompatibilityPreviewError))
+            {
+                BuildInspectorUi.DrawNotice(
+                    integrationCompatibilityPreviewError,
+                    BuildInspectorTone.Error);
+                return;
+            }
+
+            if (integrationCompatibilityPreview.Count == 0)
+            {
+                BuildInspectorUi.DrawStatusRow(
+                    "Registered integrations",
+                    "NONE",
+                    BuildInspectorTone.Neutral);
+                return;
+            }
+
+            for (int index = 0;
+                 index < integrationCompatibilityPreview.Count;
+                 index++)
+            {
+                IntegrationCompatibilityDecision decision =
+                    integrationCompatibilityPreview[index];
+                BuildInspectorUi.DrawStatusRow(
+                    decision.ProbeId,
+                    GetIntegrationCompatibilityStatus(decision),
+                    GetIntegrationCompatibilityTone(decision),
+                    decision.Reason);
+            }
+        }
+
+        private static string GetIntegrationCompatibilityStatus(
+            IntegrationCompatibilityDecision decision)
+        {
+            switch (decision.Policy)
+            {
+                case IntegrationCompatibilityPolicy.Active:
+                    return "ACTIVE";
+                case IntegrationCompatibilityPolicy.Passive:
+                    return "PASSIVE / GUARD OFF";
+                case IntegrationCompatibilityPolicy.Inert:
+                    return "INERT";
+                case IntegrationCompatibilityPolicy.Blocked:
+                    return "BLOCKED";
+                default:
+                    return decision.Policy.ToString();
+            }
+        }
+
+        private static BuildInspectorTone GetIntegrationCompatibilityTone(
+            IntegrationCompatibilityDecision decision)
+        {
+            switch (decision.Policy)
+            {
+                case IntegrationCompatibilityPolicy.Active:
+                    return BuildInspectorTone.Ready;
+                case IntegrationCompatibilityPolicy.Passive:
+                    return BuildInspectorTone.Warning;
+                case IntegrationCompatibilityPolicy.Blocked:
+                    return BuildInspectorTone.Error;
+                case IntegrationCompatibilityPolicy.Inert:
+                default:
+                    return BuildInspectorTone.Neutral;
             }
         }
 
