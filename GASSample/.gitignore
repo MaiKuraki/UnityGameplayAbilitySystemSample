@@ -144,5 +144,8 @@ mono_crash.*
 ## Build
 .utmp/
 
+## BuildPipeline generated evidence and recovery state
+/.buildpipeline/
+
 ## Log Example
 AppLog.txt
