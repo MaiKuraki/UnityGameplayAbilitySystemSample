@@ -13,8 +13,38 @@ MonoBehaviour:
   m_Name: BuildData
   m_EditorClassIdentifier: 
   launchScene: {fileID: 102900000, guid: 99c9720ab356a0642a771bea13969a05, type: 3}
-  applicationVersion: v0.1
+  applicationVersion: 0.1.0
   outputBasePath: Build
-  useBuildalon: 0
-  useHybridCLR: 0
-  assetManagementType: 2
+  companyName: CycloneGames
+  productName: GASSample
+  applicationIdentifier: com.cyclonegames.gassample
+  versionInfoAssetPath: Assets/Build/Runtime/Resources/VersionInfoData.asset
+  additionalScenes: []
+  recipeInvocations:
+  - enabled: 0
+    invocationId: hot-update
+    stepTypeId: hot-update
+    configuration: {fileID: 0}
+    incrementality: 0
+    dependencies: []
+  - enabled: 1
+    invocationId: asset-content
+    stepTypeId: asset-content
+    configuration: {fileID: 11400000, guid: 1d82928628bd7e34ba3e5a93387c3f51, type: 2}
+    incrementality: 0
+    dependencies:
+    - invocationId: hot-update
+      mode: 1
+  - enabled: 1
+    invocationId: player
+    stepTypeId: player
+    configuration: {fileID: 0}
+    incrementality: 0
+    dependencies:
+    - invocationId: asset-content
+      mode: 0
+    - invocationId: hot-update
+      mode: 1
+  cheatBuildMode: 0
+  integrationQualificationPolicy: 0
+  sourceCleanlinessPolicy: 0
