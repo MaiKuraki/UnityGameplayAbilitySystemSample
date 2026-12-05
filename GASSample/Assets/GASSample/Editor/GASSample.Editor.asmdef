@@ -2,6 +2,7 @@
     "name": "GASSample.Editor",
     "rootNamespace": "",
     "references": [
+        "Unity.TextMeshPro",
         "GASSample.HotUpdate",
         "CycloneGames.GameplayAbilities.Editor",
         "CycloneGames.GameplayAbilities.Runtime"
