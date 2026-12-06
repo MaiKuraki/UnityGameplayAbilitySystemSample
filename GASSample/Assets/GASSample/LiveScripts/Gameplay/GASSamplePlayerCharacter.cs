@@ -36,17 +36,21 @@ namespace GASSample.Gameplay
 
         private IInputPlayer inputPlayer;
         private InputContext gameplayContext;
+        private IInputContextLease gameplayLease;
         private Vector2 moveInput;
 
         protected override void OnDestroy()
         {
+            gameplayLease?.Dispose();
+            gameplayLease = null;
+
             if (gameplayContext != null)
             {
-                inputPlayer?.RemoveContext(gameplayContext);
                 gameplayContext.Dispose();
                 gameplayContext = null;
             }
 
+            inputPlayer = null;
             base.OnDestroy();
         }
 
@@ -65,7 +69,9 @@ namespace GASSample.Gameplay
                 .AddBinding(inputPlayer.GetButtonObservable(InputActions.Actions.Gameplay_Attack), new ActionCommand(HandleAttackInput))
                 .AddBinding(inputPlayer.GetVector2Observable(InputActions.Actions.Gameplay_Move), new MoveCommand(OnMove));
 
-            inputPlayer.PushContext(gameplayContext);
+            gameplayLease = inputPlayer.AcquireContextLease(
+                gameplayContext,
+                this);
         }
 
         private void OnMove(Vector2 direction)
