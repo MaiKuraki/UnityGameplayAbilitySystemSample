@@ -1,8 +1,13 @@
 # Addressables Integration
 
-[简体中文](README.SCH.md)
+English | [简体中文](README.SCH.md)
 
-The Addressables provider implements the `asset-content` step. It builds through Unity's Addressables Editor API, binds the output to the pipeline content version, publishes a verified artifact tree, and protects Addressables settings and publication output with transactions.
+The Addressables provider implements the `asset-content` step. It builds
+content through Unity's Addressables Editor API, binds the output to the
+pipeline content version, and registers the staged publication. It uses
+`AddressablesSettingsTransaction` to restore settings and
+`AddressablesPublicationTransaction` to manage staged output and interruption
+recovery.
 
 The core `Build.Pipeline.Editor` assembly has no compile-time Addressables dependency. Availability is determined from `UnityEditor.AddressableAssets.Settings.AddressableAssetSettings` and the Editor API shapes used by the adapter.
 
@@ -29,6 +34,20 @@ The core `Build.Pipeline.Editor` assembly has no compile-time Addressables depen
 | `Additional Publication Roots` | Maps project-relative source roots to safe destination folders |
 
 `Baseline Asset` and `Baseline Path` are mutually exclusive. Additional destinations cannot reuse `PlayerData`, `RemoteContent`, `BuildMetadata`, or `AddressablesArtifacts.json`.
+
+## Capability isolation
+
+The Addressables provider does not currently implement `BuildCapabilityGate`. The adapter calls `AddressableAssetSettings.BuildPlayerContent`, which builds content from the default Addressables settings. YooAsset package gates and collector capability filters do not apply here.
+
+Addressables labels are lookup and loading metadata. A label does not prevent an asset from entering a bundle or catalog. Adding a `cheat` label and building directly can still place the asset in PlayerData or RemoteContent.
+
+Capability isolation requires a separate Addressables integration:
+
+- Whole-content gate: add a Capability Gate to `AddressablesBuildConfiguration` and skip an entire `asset-content` invocation.
+- Group-level isolation: disable groups that do not satisfy the active capability before `BuildPlayerContent`, then restore them through `AddressablesSettingsTransaction`.
+- Fine-grained filtering: implement a version-compatible custom build script that excludes entries before Gather and bundle generation.
+
+Do not use labels as a substitute for pre-build filtering. Group-level or entry-level support requires API validation, bounded settings mutation, and recovery tests against the installed Addressables version.
 
 ## Clean build
 
@@ -82,7 +101,10 @@ Two Addressables content invocations cannot feed one Player because the Player s
   .buildpipeline-owner.json
 ```
 
-`AddressablesArtifacts.json` records target, content version, incrementality, Unity version, active profile, player version, remote catalog path, file sizes, and SHA-256 hashes. The ownership document binds the publication to its transaction.
+`AddressablesArtifacts.json` records target, content version, incrementality,
+Unity version, active profile, player version, remote catalog path, file sizes,
+and SHA-256 hashes. The ownership document records the publication transaction
+ID.
 
 ## Recovery
 
@@ -112,3 +134,5 @@ Do not delete journals, staged output, backups, ownership files, or settings sna
 | Remote catalog missing | Verify both remote catalog paths and the emitted catalog hash |
 | Incremental baseline rejected | Restore the exact pipeline-owned publication and matching metadata |
 | Multiple Player content sessions | Keep only one Addressables invocation in the Player dependency closure |
+| Cheat assets still enter a bundle | Addressables has no capability gate; labels do not filter build input |
+| Switching from YooAsset to Addressables | YooAsset capability configuration is not migrated; implement provider-specific filtering |

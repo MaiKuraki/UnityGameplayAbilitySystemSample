@@ -1,6 +1,9 @@
+using System.Text;
+using UnityEngine;
+
 namespace Build.Pipeline.Editor
 {
-    /// <summary>Selection marker for the Obfuz Player pipeline. Contains no settings.</summary>
+    /// <summary>Selects the Obfuz build policy used by a Player build.</summary>
     /// <remarks>
     /// Keep this type as the primary class of a same-named .cs file. Unity only
     /// assigns a MonoScript to the class matching the file name; otherwise the
@@ -8,18 +11,28 @@ namespace Build.Pipeline.Editor
     /// </remarks>
     [BuildConfigurationAuthoring(
         BuildConfigurationRole.PlayerExtensionMarker,
-        Purpose = "Selects Player assembly obfuscation through the persisted Obfuz BuildPipeline integration. Contains no tuning settings.",
-        ParameterSource = "ProjectSettings/Obfuz.asset (buildPipelineSettings.enable), assembly rules, and the generated Encryption VM.",
+        Purpose = "Selects a project-owned Obfuz build policy that controls Player and HotUpdate obfuscation, run-scoped pass settings, and optional environment-backed secret provisioning.",
+        ParameterSource = "ProjectSettings/Obfuz.asset as the vendor baseline, an ObfuzBuildPolicy, the generated Encryption VM, and optional build-environment secret variables.",
         AllowStandaloneCreation = false,
-        WiringHint = "Add to a PlayerBuildExtensionSelection, then assign that selection to a BuildData 'player' invocation. Leave the invocation configuration empty when Player assembly obfuscation is not needed.")]
+        WiringHint = "Add to a PlayerBuildExtensionSelection, then assign an ObfuzBuildPolicy. Build preflight applies the policy in memory and restores ProjectSettings/Obfuz.asset after the run.")]
     [PlayerBuildExtensionAuthoring(
         ObfuzPlayerBuildExtensionIds.Provider,
         DisplayName = "Obfuz",
-        Description = "Uses the persisted Obfuz BuildPipeline integration and validates its generated Encryption VM.",
+        Description = "Applies a run-scoped Obfuz build policy, validates Player and HotUpdate scope plus the Encryption VM, and can provision secret files from environment variables.",
         RequiredEditorTypeName = "Obfuz.Settings.ObfuzSettings")]
     public sealed class ObfuzPlayerBuildExtensionConfiguration :
-        PlayerBuildExtensionConfiguration
+        PlayerBuildExtensionConfiguration,
+        IPlayerBuildExtensionFingerprintContributor
     {
+        [Tooltip("Project-owned policy for Player and HotUpdate obfuscation.")]
+        [SerializeField] private ObfuzBuildPolicy buildPolicy;
+
         public override string ProviderId => ObfuzPlayerBuildExtensionIds.Provider;
+        public ObfuzBuildPolicy BuildPolicy => buildPolicy;
+
+        public void AppendFingerprint(StringBuilder builder)
+        {
+            ObfuzIntegrator.AppendPolicyFingerprint(builder, buildPolicy);
+        }
     }
 }

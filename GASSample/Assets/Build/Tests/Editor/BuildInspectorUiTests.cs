@@ -33,6 +33,12 @@ namespace Build.Pipeline.Tests.Editor
             typeof(HybridCLRObfuzBuildConfiguration),
             typeof(HybridCLRBuildConfigurationEditor))]
         [TestCase(
+            typeof(ObfuzBuildPolicy),
+            typeof(ObfuzBuildPolicyInspector))]
+        [TestCase(
+            typeof(ObfuzPlayerBuildExtensionConfiguration),
+            typeof(ObfuzPlayerBuildExtensionConfigurationEditor))]
+        [TestCase(
             typeof(CountingContentBuildConfiguration),
             typeof(AssetContentBuildConfigurationEditor))]
         [TestCase(
@@ -107,6 +113,16 @@ namespace Build.Pipeline.Tests.Editor
         }
 
         [Test]
+        public void BuildCapabilityGate_HasDedicatedPropertyDrawer()
+        {
+            var drawer = (CustomPropertyDrawer)Attribute.GetCustomAttribute(
+                typeof(BuildCapabilityGateDrawer),
+                typeof(CustomPropertyDrawer));
+
+            Assert.That(drawer, Is.Not.Null);
+        }
+
+        [Test]
         public void HybridCLRBuildConfigurationEditor_IncludesParentAndChildSerializedFields()
         {
             InspectorChildConfig configuration =
@@ -135,6 +151,70 @@ namespace Build.Pipeline.Tests.Editor
             finally
             {
                 UnityEngine.Object.DestroyImmediate(configuration);
+            }
+        }
+
+        [Test]
+        public void ObfuzPlayerConfiguration_SerializesOnlyBuildPolicy()
+        {
+            ObfuzPlayerBuildExtensionConfiguration configuration =
+                ScriptableObject.CreateInstance<ObfuzPlayerBuildExtensionConfiguration>();
+            try
+            {
+                using (var serializedObject = new SerializedObject(configuration))
+                {
+                    string[] names = BuildInspectorSerializedFields
+                        .Collect(serializedObject)
+                        .Select(property => property.name)
+                        .ToArray();
+
+                    Assert.That(names, Is.EquivalentTo(new[] { "buildPolicy" }));
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(configuration);
+            }
+        }
+
+        [Test]
+        public void HybridCLRObfuzConfiguration_SerializesObfuzBuildPolicy()
+        {
+            ObfuzBuildPolicy policy =
+                ScriptableObject.CreateInstance<ObfuzBuildPolicy>();
+            HybridCLRObfuzBuildConfiguration configuration =
+                ScriptableObject.CreateInstance<
+                    HybridCLRObfuzBuildConfiguration>();
+            try
+            {
+                using (var serializedObject =
+                       new SerializedObject(configuration))
+                {
+                    SerializedProperty property =
+                        serializedObject.FindProperty(
+                            HybridCLRObfuzBuildConfiguration
+                                .ObfuzBuildPolicyPropertyName);
+                    Assert.That(property, Is.Not.Null);
+                    property.objectReferenceValue = policy;
+                    serializedObject.ApplyModifiedPropertiesWithoutUndo();
+                }
+
+                Assert.That(configuration.ObfuzPolicy, Is.SameAs(policy));
+                using (var serializedObject =
+                       new SerializedObject(configuration))
+                {
+                    Assert.That(
+                        serializedObject.FindProperty(
+                            HybridCLRObfuzBuildConfiguration
+                                .ObfuzBuildPolicyPropertyName)
+                            .objectReferenceValue,
+                        Is.SameAs(policy));
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(configuration);
+                UnityEngine.Object.DestroyImmediate(policy);
             }
         }
 

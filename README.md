@@ -26,6 +26,7 @@ The repository also works as a structural reference: an AOT boot layer, a hot-up
 
 - [Requirements](#requirements)
 - [Run it](#run-it)
+- [Build and package](#build-and-package)
 - [Project layout](#project-layout)
 - [How the game starts](#how-the-game-starts)
 - [Scene flow](#scene-flow)
@@ -45,6 +46,39 @@ The repository also works as a structural reference: an AOT boot layer, a hot-up
 Open `Assets/GASSample/BuiltIn/Scenes/Scene_Launch.unity` and press Play. That scene is the only Build Settings entry; every other scene is an addressable loaded at runtime.
 
 `WASD` / left stick to move. Left mouse button / gamepad `A` to attack.
+
+## Build and package
+
+Build profiles are stored below `Assets/GASSample/Editor/Build/Profiles/`:
+
+| Profile | Use |
+| --- | --- |
+| `Release_Player.asset` | Clean source; build Addressables content, then build the Player |
+| `Development_Player.asset` | Local development; allow a dirty workspace for Development builds |
+| `Focused_Content.asset` | Build Addressables content without a Player |
+| `Local_ReleasePreview.asset` | Full local Release-like build for a dirty or non-version-controlled workspace |
+
+The Addressables step uses `Assets/GASSample/Editor/Build/BuildStep_Addressables.asset`. The project uses local Addressables Build and Load paths, so Remote Catalog generation is disabled and the Player receives its local catalog and bundles.
+
+Run a saved profile from its Inspector or use `Build/Pipeline/Run Selected Recipe`. For local iteration, prefer `Local_ReleasePreview.asset`; it executes the complete enabled recipe but writes to `Build/LocalPreview` and does not produce distributable release evidence. `Development_Player.asset` enables `BuildOptions.Development`, debugger attachment, and profiler connection.
+
+A direct batch Release build uses:
+
+```powershell
+& "<UnityEditorPath>" `
+  -batchmode `
+  -nographics `
+  -projectPath "<RepositoryPath>/GASSample" `
+  -buildTarget StandaloneWindows64 `
+  -executeMethod Build.Pipeline.Editor.BuildEntryPoints.RunCommandLine `
+  -pipelineProfile "Assets/GASSample/Editor/Build/Profiles/Release_Player.asset" `
+  -pipelineScriptingBackend IL2CPP `
+  -logFile "<RepositoryPath>/artifacts/unity-editor.log"
+```
+
+`RunCommandLine` exits Unity after the build. Do not add `-quit`. Batch builds always require verified-clean source. The Player is written below `Build/Windows/Release/`; the Addressables publication tree is written below `Build/Bundles/asset-content/`.
+
+The Build package's full CI, evidence, and recovery documentation is in [Assets/Build/README.md](GASSample/Assets/Build/README.md).
 
 ## Project layout
 

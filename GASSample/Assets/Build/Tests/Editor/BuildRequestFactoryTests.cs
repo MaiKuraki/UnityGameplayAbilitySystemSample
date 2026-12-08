@@ -523,6 +523,9 @@ namespace Build.Pipeline.Tests.Editor
                 ParseCommandLine(extra.ToArray()));
 
             Assert.That(request.CheatEnabled, Is.EqualTo(expected));
+            Assert.That(
+                request.IsCapabilityEnabled(BuildCapabilityIds.Cheat),
+                Is.EqualTo(expected));
             Assert.That(request.CheatBuildMode, Is.EqualTo(mode));
             Assert.That(request.DebugBuild, Is.EqualTo(debugBuild));
         }
@@ -643,7 +646,7 @@ namespace Build.Pipeline.Tests.Editor
         }
 
         [Test]
-        public void CreateLocalReleasePreview_PlayerWithRequiredContent_FailsClosed()
+        public void CreateLocalReleasePreview_PlayerWithRequiredContent_IncludesContent()
         {
             SetRecipe(new[]
             {
@@ -662,12 +665,18 @@ namespace Build.Pipeline.Tests.Editor
                     })
             });
 
-            BuildFailedException exception = Assert.Throws<BuildFailedException>(() =>
-                BuildRequestFactory.CreateLocalReleasePreview(
-                    buildData,
-                    BuildTarget.StandaloneWindows64,
-                    invocationIdsOverride: null));
-            StringAssert.Contains("enabled asset-content", exception.Message);
+            BuildRequest request = BuildRequestFactory.CreateLocalReleasePreview(
+                buildData,
+                BuildTarget.StandaloneWindows64,
+                invocationIdsOverride: null);
+
+            Assert.That(request.Steps.Count, Is.EqualTo(2));
+            Assert.That(
+                request.Steps[0].StepTypeId,
+                Is.EqualTo(BuildStepTypeIds.AssetContent));
+            Assert.That(
+                request.Steps[1].StepTypeId,
+                Is.EqualTo(BuildStepTypeIds.Player));
         }
 
         [Test]
@@ -703,6 +712,71 @@ namespace Build.Pipeline.Tests.Editor
                 Is.EqualTo(BuildStepTypeIds.AssetContent));
             Assert.That(
                 request.Steps[1].StepTypeId,
+                Is.EqualTo(BuildStepTypeIds.Player));
+            Assert.DoesNotThrow(
+                () => BuildRequestFactory.ValidateLocalReleasePreviewRequest(request));
+        }
+
+        [Test]
+        public void CreateLocalReleasePreview_IncludesFullEnabledRecipeAndRequiredValidation()
+        {
+            SetRecipe(new[]
+            {
+                new BuildRecipeInvocation(
+                    "hot",
+                    BuildStepTypeIds.HotUpdate,
+                    incrementality: BuildIncrementality.Clean),
+                new BuildRecipeInvocation(
+                    "atlas",
+                    BuildStepTypeIds.AtlasPipeline,
+                    incrementality: BuildIncrementality.Clean),
+                new BuildRecipeInvocation(
+                    "table-check",
+                    DataTableValidationBuildStep.StepTypeIdValue,
+                    incrementality: BuildIncrementality.Clean),
+                new BuildRecipeInvocation(
+                    "content",
+                    BuildStepTypeIds.AssetContent,
+                    enabled: true,
+                    incrementality: BuildIncrementality.Clean,
+                    dependencies: new[]
+                    {
+                        new BuildInvocationDependency(
+                            "table-check",
+                            BuildDependencyMode.Required)
+                    }),
+                new BuildRecipeInvocation(
+                    "player-client",
+                    BuildStepTypeIds.Player,
+                    incrementality: BuildIncrementality.Clean,
+                    dependencies: new[]
+                    {
+                        new BuildInvocationDependency(
+                            "content",
+                            BuildDependencyMode.IfSelected)
+                    })
+            });
+
+            BuildRequest request = BuildRequestFactory.CreateLocalReleasePreview(
+                buildData,
+                BuildTarget.StandaloneWindows64,
+                invocationIdsOverride: null);
+
+            Assert.That(request.Steps.Count, Is.EqualTo(5));
+            Assert.That(
+                request.Steps[0].StepTypeId,
+                Is.EqualTo(BuildStepTypeIds.HotUpdate));
+            Assert.That(
+                request.Steps[1].StepTypeId,
+                Is.EqualTo(BuildStepTypeIds.AtlasPipeline));
+            Assert.That(
+                request.Steps[2].StepTypeId,
+                Is.EqualTo(DataTableValidationBuildStep.StepTypeIdValue));
+            Assert.That(
+                request.Steps[3].StepTypeId,
+                Is.EqualTo(BuildStepTypeIds.AssetContent));
+            Assert.That(
+                request.Steps[4].StepTypeId,
                 Is.EqualTo(BuildStepTypeIds.Player));
             Assert.DoesNotThrow(
                 () => BuildRequestFactory.ValidateLocalReleasePreviewRequest(request));

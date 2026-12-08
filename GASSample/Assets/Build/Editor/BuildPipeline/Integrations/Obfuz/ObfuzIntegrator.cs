@@ -1,12 +1,45 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
 
 namespace Build.Pipeline.Editor
 {
+    internal sealed class ObfuzSecretSettingsSnapshot
+    {
+        internal string StaticSecretSeed { get; set; }
+        internal string DynamicSecretSeed { get; set; }
+        internal string StaticSecretOutputPath { get; set; }
+        internal string DynamicSecretOutputPath { get; set; }
+        internal string CodeGenerationSecretKey { get; set; }
+        internal int EncryptionOpCodeCount { get; set; }
+        internal string CodeOutputPath { get; set; }
+        internal string[] AssembliesUsingDynamicSecretKeys { get; set; }
+    }
+
+    internal sealed class ObfuzBuildSettingsSnapshot
+    {
+        internal bool BuildPipelineEnabled { get; set; }
+        internal int EnabledPasses { get; set; }
+        internal int ConstEncryptionLevel { get; set; }
+        internal int FieldEncryptionLevel { get; set; }
+        internal int CallProxyMode { get; set; }
+        internal int CallObfuscationLevel { get; set; }
+        internal bool ObfuscateMscorlibCalls { get; set; }
+        internal int ControlFlowMinimumInstructionCount { get; set; }
+    }
+
+    internal sealed class ObfuzPassContextSnapshot
+    {
+        internal object ObfuscationPassContext { get; set; }
+        internal object CallObfuscationSettings { get; set; }
+    }
+
     /// <summary>
     /// Narrow reflection boundary for optional Obfuz integrations used by the build pipeline.
     /// </summary>
@@ -18,6 +51,11 @@ namespace Build.Pipeline.Editor
         private const string EncryptionVirtualMachineTypeName = "Obfuz.EncryptionVM.GeneratedEncryptionVirtualMachine";
         private const string ObfuscateUtilTypeName = "Obfuz4HybridCLR.ObfuscateUtil";
         private const string PrebuildCommandExtTypeName = "Obfuz4HybridCLR.PrebuildCommandExt";
+        private const string ObfuzMenuTypeName = "Obfuz.Unity.ObfuzMenu";
+        private const string ObfuscationPassContextTypeName =
+            "Obfuz.ObfuscationPassContext";
+        private const string CallObfusPassTypeName =
+            "Obfuz.ObfusPasses.CallObfus.CallObfusPass";
 
         internal static bool IsBaseObfuzAvailable()
         {
@@ -59,6 +97,594 @@ namespace Build.Pipeline.Editor
         {
             return IsBaseObfuzAvailable()
                 && ReflectionCache.GetType(EncryptionVirtualMachineTypeName) != null;
+        }
+
+        internal static bool TryVerifyEncryptionVMConfiguration(out string error)
+        {
+            error = null;
+            try
+            {
+                ObfuzSecretSettingsSnapshot settings =
+                    CaptureSecretSettingsSnapshot();
+                if (string.IsNullOrWhiteSpace(settings.CodeOutputPath))
+                {
+                    error = "Obfuz Encryption VM output path is empty.";
+                    return false;
+                }
+
+                string normalizedOutputPath =
+                    settings.CodeOutputPath.Replace('\\', '/');
+                if (!normalizedOutputPath.StartsWith(
+                        "Assets/",
+                        StringComparison.Ordinal))
+                {
+                    error =
+                        "Obfuz Encryption VM output path must be a project-relative " +
+                        "path below Assets.";
+                    return false;
+                }
+
+                BuildPathPolicy.ValidatePortableProjectRelativePath(
+                    normalizedOutputPath,
+                    "Obfuz Encryption VM output path");
+                string projectRoot = GetProjectRoot();
+                string candidatePath = Path.GetFullPath(Path.Combine(
+                    projectRoot,
+                    normalizedOutputPath));
+                if (!File.Exists(candidatePath))
+                {
+                    error =
+                        $"Obfuz Encryption VM source was not found at " +
+                        $"'{normalizedOutputPath}'.";
+                    return false;
+                }
+
+                string absolutePath = BuildPathPolicy.EnsureSafeReadableFile(
+                    projectRoot,
+                    candidatePath);
+                string expectedSecretLine =
+                    "/// SecretKey: " + settings.CodeGenerationSecretKey;
+                string expectedOpCodeLine =
+                    "/// OpCodeCount: " + settings.EncryptionOpCodeCount;
+                bool foundSecret = false;
+                bool foundOpCodeCount = false;
+                using (var reader = new StreamReader(absolutePath))
+                {
+                    for (int lineIndex = 0;
+                         lineIndex < 16 && !reader.EndOfStream;
+                         lineIndex++)
+                    {
+                        string line = reader.ReadLine();
+                        foundSecret |= string.Equals(
+                            line,
+                            expectedSecretLine,
+                            StringComparison.Ordinal);
+                        foundOpCodeCount |= string.Equals(
+                            line,
+                            expectedOpCodeLine,
+                            StringComparison.Ordinal);
+                    }
+                }
+
+                if (!foundSecret || !foundOpCodeCount)
+                {
+                    error =
+                        "Obfuz Encryption VM source does not match the persisted " +
+                        "Code Generation Secret Key or Encryption Op Code Count. " +
+                        "Run 'Obfuz/GenerateEncryptionVM' once, wait for Unity " +
+                        "compilation, and commit the generated source before building.";
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception exception)
+            {
+                error =
+                    "Failed to validate the Obfuz Encryption VM source: "
+                    + exception.Message;
+                return false;
+            }
+        }
+
+        internal static ObfuzSecretSettingsSnapshot CaptureSecretSettingsSnapshot()
+        {
+            Type settingsType = RequireType(ObfuzSettingsTypeName);
+            object settings = GetSettingsInstance(settingsType);
+            object secretSettings = RequireField(
+                settingsType,
+                "secretSettings",
+                BindingFlags.Public | BindingFlags.Instance).GetValue(settings);
+            object vmSettings = RequireField(
+                settingsType,
+                "encryptionVMSettings",
+                BindingFlags.Public | BindingFlags.Instance).GetValue(settings);
+            if (secretSettings == null || vmSettings == null)
+            {
+                throw new InvalidOperationException(
+                    "Obfuz settings do not contain complete Secret or Encryption VM settings.");
+            }
+
+            Type secretType = secretSettings.GetType();
+            Type vmType = vmSettings.GetType();
+            return new ObfuzSecretSettingsSnapshot
+            {
+                StaticSecretSeed = ReadStringField(
+                    secretType,
+                    secretSettings,
+                    "defaultStaticSecretKey"),
+                DynamicSecretSeed = ReadStringField(
+                    secretType,
+                    secretSettings,
+                    "defaultDynamicSecretKey"),
+                StaticSecretOutputPath = ReadStringField(
+                    secretType,
+                    secretSettings,
+                    "staticSecretKeyOutputPath"),
+                DynamicSecretOutputPath = ReadStringField(
+                    secretType,
+                    secretSettings,
+                    "dynamicSecretKeyOutputPath"),
+                CodeGenerationSecretKey = ReadStringField(
+                    vmType,
+                    vmSettings,
+                    "codeGenerationSecretKey"),
+                EncryptionOpCodeCount = (int)ReadField(
+                    vmType,
+                    vmSettings,
+                    "encryptionOpCodeCount"),
+                CodeOutputPath = ReadStringField(
+                    vmType,
+                    vmSettings,
+                    "codeOutputPath"),
+                AssembliesUsingDynamicSecretKeys =
+                    ReadField(
+                        secretType,
+                        secretSettings,
+                        "assembliesUsingDynamicSecretKeys") as string[]
+                    ?? Array.Empty<string>(),
+            };
+        }
+
+        internal static void ApplySecretSeeds(
+            string staticSecretSeed,
+            string dynamicSecretSeed)
+        {
+            if (string.IsNullOrWhiteSpace(staticSecretSeed))
+            {
+                throw new ArgumentException(
+                    "The effective Obfuz static secret seed is empty.",
+                    nameof(staticSecretSeed));
+            }
+
+            Type settingsType = RequireType(ObfuzSettingsTypeName);
+            object settings = GetSettingsInstance(settingsType);
+            object secretSettings = RequireField(
+                settingsType,
+                "secretSettings",
+                BindingFlags.Public | BindingFlags.Instance).GetValue(settings)
+                ?? throw new InvalidOperationException(
+                    "Obfuz SecretSettings are unavailable.");
+            Type secretType = secretSettings.GetType();
+            RequireField(
+                secretType,
+                "defaultStaticSecretKey",
+                BindingFlags.Public | BindingFlags.Instance).SetValue(
+                    secretSettings,
+                    staticSecretSeed);
+            if (!string.IsNullOrWhiteSpace(dynamicSecretSeed))
+            {
+                RequireField(
+                    secretType,
+                    "defaultDynamicSecretKey",
+                    BindingFlags.Public | BindingFlags.Instance).SetValue(
+                        secretSettings,
+                        dynamicSecretSeed);
+            }
+        }
+
+        internal static void RestoreSecretSeeds(ObfuzSecretSettingsSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            Type settingsType = RequireType(ObfuzSettingsTypeName);
+            object settings = GetSettingsInstance(settingsType);
+            object secretSettings = RequireField(
+                settingsType,
+                "secretSettings",
+                BindingFlags.Public | BindingFlags.Instance).GetValue(settings)
+                ?? throw new InvalidOperationException(
+                    "Obfuz SecretSettings are unavailable.");
+            Type secretType = secretSettings.GetType();
+            RequireField(
+                secretType,
+                "defaultStaticSecretKey",
+                BindingFlags.Public | BindingFlags.Instance).SetValue(
+                    secretSettings,
+                    snapshot.StaticSecretSeed);
+            RequireField(
+                secretType,
+                "defaultDynamicSecretKey",
+                BindingFlags.Public | BindingFlags.Instance).SetValue(
+                    secretSettings,
+                    snapshot.DynamicSecretSeed);
+        }
+
+        internal static void GenerateSecretKeyFiles()
+        {
+            Type menuType = RequireType(ObfuzMenuTypeName);
+            MethodInfo method = RequireStaticMethod(
+                menuType,
+                "SaveSecretFile",
+                Array.Empty<Type>());
+            InvokeStatic(method, Array.Empty<object>());
+        }
+
+        internal static ObfuzBuildSettingsSnapshot CaptureBuildSettingsSnapshot()
+        {
+            Type settingsType = RequireType(ObfuzSettingsTypeName);
+            object settings = GetSettingsInstance(settingsType);
+            object pipelineSettings = RequireField(
+                settingsType,
+                "buildPipelineSettings",
+                BindingFlags.Public | BindingFlags.Instance).GetValue(settings)
+                ?? throw new InvalidOperationException(
+                    "Obfuz BuildPipelineSettings are unavailable.");
+            object passSettings = RequireField(
+                settingsType,
+                "obfuscationPassSettings",
+                BindingFlags.Public | BindingFlags.Instance).GetValue(settings)
+                ?? throw new InvalidOperationException(
+                    "Obfuz ObfuscationPassSettings are unavailable.");
+            object constSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "constEncryptSettings");
+            object fieldSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "fieldEncryptSettings");
+            object callSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "callObfusSettings");
+            object controlFlowSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "controlFlowObfusSettings");
+
+            return new ObfuzBuildSettingsSnapshot
+            {
+                BuildPipelineEnabled = ReadBoolField(
+                    pipelineSettings.GetType(),
+                    pipelineSettings,
+                    "enable"),
+                EnabledPasses = ReadIntField(
+                    passSettings.GetType(),
+                    passSettings,
+                    "enabledPasses"),
+                ConstEncryptionLevel = ReadIntField(
+                    constSettings.GetType(),
+                    constSettings,
+                    "encryptionLevel"),
+                FieldEncryptionLevel = ReadIntField(
+                    fieldSettings.GetType(),
+                    fieldSettings,
+                    "encryptionLevel"),
+                CallProxyMode = ReadIntField(
+                    callSettings.GetType(),
+                    callSettings,
+                    "proxyMode"),
+                CallObfuscationLevel = ReadIntField(
+                    callSettings.GetType(),
+                    callSettings,
+                    "obfuscationLevel"),
+                ObfuscateMscorlibCalls = ReadBoolField(
+                    callSettings.GetType(),
+                    callSettings,
+                    "obfuscateCallToMethodInMscorlib"),
+                ControlFlowMinimumInstructionCount = ReadIntField(
+                    controlFlowSettings.GetType(),
+                    controlFlowSettings,
+                    "minInstructionCountOfBasicBlockToObfuscate"),
+            };
+        }
+
+        internal static ObfuzPassContextSnapshot CapturePassContextSnapshot()
+        {
+            Type contextType = RequireType(
+                ObfuscationPassContextTypeName);
+            PropertyInfo currentProperty = RequireProperty(
+                contextType,
+                "Current",
+                BindingFlags.Public | BindingFlags.Static);
+            Type callPassType = RequireType(CallObfusPassTypeName);
+            PropertyInfo settingsProperty = RequireProperty(
+                callPassType,
+                "CurrentSettings",
+                BindingFlags.Public | BindingFlags.Static);
+            return new ObfuzPassContextSnapshot
+            {
+                ObfuscationPassContext =
+                    currentProperty.GetValue(null),
+                CallObfuscationSettings =
+                    settingsProperty.GetValue(null)
+            };
+        }
+
+        internal static void RestorePassContextSnapshot(
+            ObfuzPassContextSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            Type contextType = RequireType(
+                ObfuscationPassContextTypeName);
+            PropertyInfo currentProperty = RequireProperty(
+                contextType,
+                "Current",
+                BindingFlags.Public | BindingFlags.Static);
+            MethodInfo currentSetter = currentProperty.GetSetMethod(
+                nonPublic: true)
+                ?? throw new MissingMethodException(
+                    contextType.FullName,
+                    "set_Current");
+            currentSetter.Invoke(
+                null,
+                new[] { snapshot.ObfuscationPassContext });
+
+            Type callPassType = RequireType(CallObfusPassTypeName);
+            PropertyInfo settingsProperty = RequireProperty(
+                callPassType,
+                "CurrentSettings",
+                BindingFlags.Public | BindingFlags.Static);
+            MethodInfo settingsSetter = settingsProperty.GetSetMethod(
+                nonPublic: true)
+                ?? throw new MissingMethodException(
+                    callPassType.FullName,
+                    "set_CurrentSettings");
+            settingsSetter.Invoke(
+                null,
+                new[] { snapshot.CallObfuscationSettings });
+        }
+
+        internal static void ApplyBuildPipelineEnabled(bool enabled)
+        {
+            Type settingsType = RequireType(ObfuzSettingsTypeName);
+            object settings = GetSettingsInstance(settingsType);
+            object pipelineSettings = RequireField(
+                settingsType,
+                "buildPipelineSettings",
+                BindingFlags.Public | BindingFlags.Instance).GetValue(settings)
+                ?? throw new InvalidOperationException(
+                    "Obfuz BuildPipelineSettings are unavailable.");
+            RequireField(
+                pipelineSettings.GetType(),
+                "enable",
+                BindingFlags.Public | BindingFlags.Instance).SetValue(
+                    pipelineSettings,
+                    enabled);
+        }
+
+        internal static void ApplyPassPreset(ObfuzPassPreset preset)
+        {
+            if (preset == ObfuzPassPreset.VendorSettings)
+            {
+                return;
+            }
+
+            Type settingsType = RequireType(ObfuzSettingsTypeName);
+            object settings = GetSettingsInstance(settingsType);
+            object passSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "obfuscationPassSettings");
+            WriteEnumField(
+                passSettings.GetType(),
+                passSettings,
+                "enabledPasses",
+                GetPassMask(preset));
+            if (preset != ObfuzPassPreset.Standard)
+            {
+                return;
+            }
+
+            object constSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "constEncryptSettings");
+            object fieldSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "fieldEncryptSettings");
+            object callSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "callObfusSettings");
+            object controlFlowSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "controlFlowObfusSettings");
+            WriteIntField(
+                constSettings.GetType(),
+                constSettings,
+                "encryptionLevel",
+                1);
+            WriteIntField(
+                fieldSettings.GetType(),
+                fieldSettings,
+                "encryptionLevel",
+                1);
+            WriteEnumField(
+                callSettings.GetType(),
+                callSettings,
+                "proxyMode",
+                0);
+            WriteIntField(
+                callSettings.GetType(),
+                callSettings,
+                "obfuscationLevel",
+                1);
+            WriteBoolField(
+                callSettings.GetType(),
+                callSettings,
+                "obfuscateCallToMethodInMscorlib",
+                false);
+            WriteIntField(
+                controlFlowSettings.GetType(),
+                controlFlowSettings,
+                "minInstructionCountOfBasicBlockToObfuscate",
+                3);
+        }
+
+        internal static void RestoreBuildSettings(
+            ObfuzBuildSettingsSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            Type settingsType = RequireType(ObfuzSettingsTypeName);
+            object settings = GetSettingsInstance(settingsType);
+            object pipelineSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "buildPipelineSettings");
+            object passSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "obfuscationPassSettings");
+            object constSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "constEncryptSettings");
+            object fieldSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "fieldEncryptSettings");
+            object callSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "callObfusSettings");
+            object controlFlowSettings = GetSettingsSection(
+                settingsType,
+                settings,
+                "controlFlowObfusSettings");
+
+            WriteBoolField(
+                pipelineSettings.GetType(),
+                pipelineSettings,
+                "enable",
+                snapshot.BuildPipelineEnabled);
+            WriteEnumField(
+                passSettings.GetType(),
+                passSettings,
+                "enabledPasses",
+                snapshot.EnabledPasses);
+            WriteIntField(
+                constSettings.GetType(),
+                constSettings,
+                "encryptionLevel",
+                snapshot.ConstEncryptionLevel);
+            WriteIntField(
+                fieldSettings.GetType(),
+                fieldSettings,
+                "encryptionLevel",
+                snapshot.FieldEncryptionLevel);
+            WriteEnumField(
+                callSettings.GetType(),
+                callSettings,
+                "proxyMode",
+                snapshot.CallProxyMode);
+            WriteIntField(
+                callSettings.GetType(),
+                callSettings,
+                "obfuscationLevel",
+                snapshot.CallObfuscationLevel);
+            WriteBoolField(
+                callSettings.GetType(),
+                callSettings,
+                "obfuscateCallToMethodInMscorlib",
+                snapshot.ObfuscateMscorlibCalls);
+            WriteIntField(
+                controlFlowSettings.GetType(),
+                controlFlowSettings,
+                "minInstructionCountOfBasicBlockToObfuscate",
+                snapshot.ControlFlowMinimumInstructionCount);
+        }
+
+        internal static void AppendPolicyFingerprint(
+            StringBuilder builder,
+            ObfuzBuildPolicy policy)
+        {
+            if (builder == null)
+            {
+                throw new ArgumentNullException(nameof(builder));
+            }
+
+            AppendFingerprintValue(builder, "obfuz-provisioning");
+            AppendFingerprintValue(
+                builder,
+                policy?.ProvisioningProfile == null
+                    ? "no-profile"
+                    : policy.ProvisioningProfile.ProfileId);
+            AppendFingerprintValue(
+                builder,
+                policy == null ? "no-policy" : policy.PolicyId);
+            AppendFingerprintValue(
+                builder,
+                policy == null
+                    ? "no-policy"
+                    : policy.EnablePlayerObfuscation.ToString());
+            AppendFingerprintValue(
+                builder,
+                policy == null
+                    ? "no-policy"
+                    : policy.HotUpdatePolicy.ToString());
+            AppendFingerprintValue(
+                builder,
+                policy == null
+                    ? "no-policy"
+                    : policy.PassPreset.ToString());
+            AppendFingerprintValue(
+                builder,
+                policy != null
+                && policy.AllowReleaseWithoutObfuscation
+                    ? "allow-release-without-obfuscation"
+                    : "release-requires-obfuscation");
+            AppendFingerprintValue(
+                builder,
+                policy != null && policy.EligibleForRelease
+                    ? "release-eligible"
+                    : "release-ineligible");
+            if (!IsBaseObfuzAvailable())
+            {
+                AppendFingerprintValue(builder, "obfuz-unavailable");
+                return;
+            }
+
+            ObfuzSecretSettingsSnapshot settings =
+                CaptureSecretSettingsSnapshot();
+            AppendFingerprintValue(
+                builder,
+                ComputeSha256(settings.StaticSecretSeed));
+            AppendFingerprintValue(
+                builder,
+                ComputeSha256(settings.DynamicSecretSeed));
+            AppendFingerprintValue(
+                builder,
+                ComputeSha256(settings.CodeGenerationSecretKey));
+            AppendFingerprintValue(
+                builder,
+                settings.EncryptionOpCodeCount.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture));
+            AppendFingerprintValue(builder, settings.CodeOutputPath);
         }
 
         internal static IReadOnlyList<string> FindMissingObfuscationAssemblies(
@@ -312,6 +938,169 @@ namespace Build.Pipeline.Editor
             if (string.IsNullOrWhiteSpace(path))
             {
                 throw new ArgumentException("An Obfuz output path is required.", parameterName);
+            }
+        }
+
+        private static object GetSettingsInstance(Type settingsType)
+        {
+            PropertyInfo instanceProperty = RequireProperty(
+                settingsType,
+                "Instance",
+                BindingFlags.Public | BindingFlags.Static);
+            return instanceProperty.GetValue(null)
+                ?? throw new InvalidOperationException(
+                    "ObfuzSettings.Instance returned null.");
+        }
+
+        private static string GetProjectRoot()
+        {
+            return Path.GetFullPath(Path.Combine(
+                Application.dataPath,
+                ".."));
+        }
+
+        private static string ReadStringField(
+            Type type,
+            object instance,
+            string fieldName)
+        {
+            return ReadField(type, instance, fieldName) as string;
+        }
+
+        private static object ReadField(
+            Type type,
+            object instance,
+            string fieldName)
+        {
+            return RequireField(
+                    type,
+                    fieldName,
+                    BindingFlags.Public | BindingFlags.Instance)
+                .GetValue(instance);
+        }
+
+        private static object GetSettingsSection(
+            Type settingsType,
+            object settings,
+            string fieldName)
+        {
+            return RequireField(
+                    settingsType,
+                    fieldName,
+                    BindingFlags.Public | BindingFlags.Instance)
+                .GetValue(settings)
+                ?? throw new InvalidOperationException(
+                    $"Obfuz settings section '{fieldName}' is unavailable.");
+        }
+
+        private static bool ReadBoolField(
+            Type type,
+            object instance,
+            string fieldName)
+        {
+            return (bool)ReadField(type, instance, fieldName);
+        }
+
+        private static int ReadIntField(
+            Type type,
+            object instance,
+            string fieldName)
+        {
+            return Convert.ToInt32(
+                ReadField(type, instance, fieldName),
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        private static void WriteBoolField(
+            Type type,
+            object instance,
+            string fieldName,
+            bool value)
+        {
+            RequireField(
+                    type,
+                    fieldName,
+                    BindingFlags.Public | BindingFlags.Instance)
+                .SetValue(instance, value);
+        }
+
+        private static void WriteIntField(
+            Type type,
+            object instance,
+            string fieldName,
+            int value)
+        {
+            RequireField(
+                    type,
+                    fieldName,
+                    BindingFlags.Public | BindingFlags.Instance)
+                .SetValue(instance, value);
+        }
+
+        private static void WriteEnumField(
+            Type type,
+            object instance,
+            string fieldName,
+            int value)
+        {
+            FieldInfo field = RequireField(
+                type,
+                fieldName,
+                BindingFlags.Public | BindingFlags.Instance);
+            field.SetValue(
+                instance,
+                Enum.ToObject(field.FieldType, value));
+        }
+
+        private static int GetPassMask(ObfuzPassPreset preset)
+        {
+            switch (preset)
+            {
+                case ObfuzPassPreset.Disabled:
+                    return 0;
+                case ObfuzPassPreset.SymbolOnly:
+                    return 0x100;
+                case ObfuzPassPreset.Standard:
+                    return 0x100F03;
+                case ObfuzPassPreset.VendorSettings:
+                    throw new ArgumentException(
+                        "Vendor settings do not define an override pass mask.",
+                        nameof(preset));
+                default:
+                    throw new ArgumentOutOfRangeException(
+                        nameof(preset),
+                        preset,
+                        "Unsupported Obfuz Pass Preset.");
+            }
+        }
+
+        private static void AppendFingerprintValue(
+            StringBuilder builder,
+            string value)
+        {
+            string normalized = value ?? string.Empty;
+            builder.Append(normalized.Length);
+            builder.Append(':');
+            builder.Append(normalized);
+            builder.Append('\n');
+        }
+
+        private static string ComputeSha256(string value)
+        {
+            using (SHA256 sha256 = SHA256.Create())
+            {
+                byte[] bytes = sha256.ComputeHash(
+                    Encoding.UTF8.GetBytes(value ?? string.Empty));
+                var builder = new StringBuilder(bytes.Length * 2);
+                for (int index = 0; index < bytes.Length; index++)
+                {
+                    builder.Append(
+                        bytes[index].ToString(
+                            "x2",
+                            System.Globalization.CultureInfo.InvariantCulture));
+                }
+
+                return builder.ToString();
             }
         }
     }
