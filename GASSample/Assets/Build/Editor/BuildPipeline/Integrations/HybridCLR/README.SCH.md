@@ -95,6 +95,8 @@ Baseline 目录：
 
 Incremental 使用经过验证的管线 Release Baseline 编译 Hot Update DLL，不会把当前全局 Stripped-AOT Directory 当作替代输入。
 
+在 HotUpdate 编译前，Provider 通过 `HybridCLRReleaseBaselineAotScope` 选择与 Manifest 匹配并通过验证的 AOT Directory。Scope 保持到编译及所选 HotUpdate Adapter 处理结束，然后恢复原隐式 Directory。纯 HybridCLR 构建与 HybridCLR + Obfuz 构建使用同一套 Baseline 绑定 Contract。
+
 Baseline 缺失、被修改、不完整、跨 Target 或不兼容时，Preflight 会失败。
 
 Incremental 可用于没有 Player 构建节点的 Qualified Release，也可用于

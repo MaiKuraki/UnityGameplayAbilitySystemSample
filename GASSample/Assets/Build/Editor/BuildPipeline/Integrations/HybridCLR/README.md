@@ -98,6 +98,8 @@ The baseline directory is:
 
 Incremental compiles hot-update DLLs against a validated pipeline-owned Release baseline. It never uses the current global stripped-AOT directory as a substitute.
 
+Before HotUpdate compilation, the provider selects the matching manifest-validated AOT directory through `HybridCLRReleaseBaselineAotScope`. The scope remains active until compilation and any selected HotUpdate adapter processing finish, then restores the original implicit directory. HybridCLR-only builds and HybridCLR + Obfuz builds use the same baseline binding contract.
+
 Missing, modified, incomplete, cross-target, or incompatible baseline evidence fails preflight.
 
 Incremental supports a qualified Release build without a Player invocation and

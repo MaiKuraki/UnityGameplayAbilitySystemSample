@@ -56,10 +56,10 @@ Baseline-backed Incremental Build 需要一次成功的合格 Release Player Bui
 Local Update Preview 可使用相同的 Baseline Strategy。它只消费已验证
 Baseline，不发布或覆盖 Baseline，并使用 Shared Build 的持久化开发 Seed。
 
-当前 Obfuz4HybridCLR API 读取 HybridCLR 的隐式 Stripped-AOT Directory。Baseline Strategy 使用 Provider-local Scope：
+当前 Obfuz4HybridCLR API 读取 HybridCLR 的隐式 Stripped-AOT Directory。Baseline Strategy 复用 HybridCLR 的 `HybridCLRReleaseBaselineAotScope`，使 Obfuz 处理与 HybridCLR Provider 使用同一份已验证 AOT 输入：
 
 1. 通过 `HybridCLRGenerationTransaction` 快照现有隐式 Directory。
-2. 仅在 Scope 生命周期内替换为 Manifest 已验证的 Baseline AOT Assembly。
+2. 在 HotUpdate 编译前替换为 Manifest 已验证的 Baseline AOT Assembly，并保持到 Obfuz 后处理与指纹验证结束。
 3. 在成功、异常、取消和已记录 Recovery 路径恢复原 Directory。
 4. 不把 Baseline 永久复制到隐式 Directory，也不写 `ProjectSettings`。
 

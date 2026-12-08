@@ -57,10 +57,10 @@ Local Update Preview can use the same Baseline strategy. It consumes a validated
 baseline without publishing or replacing it and uses the shared Build persisted
 development seed mode.
 
-The audited Obfuz4HybridCLR API reads HybridCLR's implicit stripped-AOT directory. The Baseline strategy therefore uses a provider-local Scope that:
+The audited Obfuz4HybridCLR API reads HybridCLR's implicit stripped-AOT directory. The Baseline strategy reuses the HybridCLR `HybridCLRReleaseBaselineAotScope`, so Obfuz processing observes the same validated AOT inputs as the HybridCLR provider:
 
 1. snapshots the existing implicit directory through `HybridCLRGenerationTransaction`;
-2. replaces its contents only for the Scope lifetime with the manifest-validated baseline AOT assemblies;
+2. replaces its contents before HotUpdate compilation and keeps the manifest-validated baseline AOT assemblies active through Obfuz post-processing and fingerprint verification;
 3. restores the original directory on success, exception, cancellation, and recorded recovery paths;
 4. never permanently copies baseline files into the implicit directory and never writes `ProjectSettings`.
 

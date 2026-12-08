@@ -233,20 +233,29 @@ namespace Build.Pipeline.Editor
                         includeObfuz: obfuscateHotUpdateAssemblies));
             try
             {
-                CompileDllOnly(target);
-                if (obfuscateHotUpdateAssemblies)
+                string implicitAotDirectory =
+                    GetAOTDllSourceDir(target);
+                using (HybridCLRReleaseBaselineAotScope scope =
+                       HybridCLRReleaseBaselineAotScope.Bind(
+                           generation,
+                           implicitAotDirectory,
+                           baseline))
                 {
-                    RunObfuzPostProcessing(target);
-                }
+                    CompileDllOnly(target);
+                    if (obfuscateHotUpdateAssemblies)
+                    {
+                        RunObfuzPostProcessing(target);
+                    }
 
-                IBuildDownstreamInputPublication publication = CopyHotUpdateDlls(
-                    request,
-                    target,
-                    config,
-                    generation,
-                    baseline.AOTDirectory);
-                generation = null;
-                return publication;
+                    IBuildDownstreamInputPublication publication = CopyHotUpdateDlls(
+                        request,
+                        target,
+                        config,
+                        generation,
+                        baseline.AOTDirectory);
+                    generation = null;
+                    return publication;
+                }
             }
             catch (Exception generationFailure)
             {
@@ -283,29 +292,30 @@ namespace Build.Pipeline.Editor
                         includeObfuzAotBinding: true));
             try
             {
-                CompileDllOnly(target);
-                trace.Add("CompileDll");
-                string outputDirectory =
-                    ObfuzIntegrator.GetObfuscatedHotUpdateAssemblyOutputPath(
-                        target);
-                ObfuzPassContextSnapshot passContextSnapshot =
-                    ObfuzIntegrator.CapturePassContextSnapshot();
-                try
+                string implicitAotDirectory =
+                    GetAOTDllSourceDir(target);
+                // Compilation and Obfuz must observe the same baseline AOT inputs
+                // that are used for compatibility fingerprint validation.
+                using (HybridCLRReleaseBaselineAotScope scope =
+                       HybridCLRReleaseBaselineAotScope.Bind(
+                           generation,
+                           implicitAotDirectory,
+                           baseline))
                 {
-                    ObfuzIntegrator.ObfuscateHotUpdateAssemblies(
-                        target,
-                        outputDirectory);
-                    trace.Add("ObfuscateHotUpdateAssemblies");
-
-                    string implicitAotDirectory =
-                        GetAOTDllSourceDir(target);
-                    using (HybridCLRObfuzVendorAotScope scope =
-                           HybridCLRObfuzVendorAotScope.Bind(
-                               generation,
-                               implicitAotDirectory,
-                               baseline))
+                    trace.Add("BindAotBaseline");
+                    CompileDllOnly(target);
+                    trace.Add("CompileDll");
+                    string outputDirectory =
+                        ObfuzIntegrator.GetObfuscatedHotUpdateAssemblyOutputPath(
+                            target);
+                    ObfuzPassContextSnapshot passContextSnapshot =
+                        ObfuzIntegrator.CapturePassContextSnapshot();
+                    try
                     {
-                        trace.Add("BindAotBaseline");
+                        ObfuzIntegrator.ObfuscateHotUpdateAssemblies(
+                            target,
+                            outputDirectory);
+                        trace.Add("ObfuscateHotUpdateAssemblies");
                         ObfuzIntegrator
                             .GenerateMethodBridgeAndReversePInvokeWrapper(
                                 target,
@@ -328,11 +338,11 @@ namespace Build.Pipeline.Editor
                                         projectRoot));
                         trace.Add("VerifyBaselineFingerprints");
                     }
-                }
-                finally
-                {
-                    ObfuzIntegrator.RestorePassContextSnapshot(
-                        passContextSnapshot);
+                    finally
+                    {
+                        ObfuzIntegrator.RestorePassContextSnapshot(
+                            passContextSnapshot);
+                    }
                 }
 
                 trace.Add("RestoreImplicitAotDirectory");
