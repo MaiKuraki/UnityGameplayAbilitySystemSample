@@ -1,4 +1,4 @@
-using UnityEditor;
+﻿using UnityEditor;
 using UnityEngine;
 
 namespace GASSample.Gameplay.Editor
@@ -67,36 +67,13 @@ namespace GASSample.Gameplay.Editor
         private static void DrawStage(SerializedProperty stage)
         {
             EditorGUILayout.PropertyField(stage.FindPropertyRelative("duration"), new GUIContent("Duration (Seconds)"));
-            EditorGUILayout.PropertyField(stage.FindPropertyRelative("authoringMode"), new GUIContent("Authoring Mode"));
-
-            CameraStageAuthoringMode mode = (CameraStageAuthoringMode)stage.FindPropertyRelative("authoringMode").enumValueIndex;
             EditorGUILayout.Space(4f);
-
-            if (mode == CameraStageAuthoringMode.Curve)
-            {
-                DrawLegacy(stage);
-            }
-            else
-            {
-                DrawSimpleFromTo(stage);
-            }
+            DrawStageCurves(stage);
         }
 
-        private static void DrawLegacy(SerializedProperty stage)
+        private static void DrawStageCurves(SerializedProperty stage)
         {
-            EditorGUILayout.LabelField("Legacy Curves", EditorStyles.boldLabel);
-            EditorGUILayout.PropertyField(stage.FindPropertyRelative("localOffsetX"), new GUIContent("Local Offset X"));
-            EditorGUILayout.PropertyField(stage.FindPropertyRelative("localOffsetY"), new GUIContent("Local Offset Y"));
-            EditorGUILayout.PropertyField(stage.FindPropertyRelative("localOffsetZ"), new GUIContent("Local Offset Z"));
-            EditorGUILayout.PropertyField(stage.FindPropertyRelative("pitchOffset"), new GUIContent("Pitch Offset"));
-            EditorGUILayout.PropertyField(stage.FindPropertyRelative("yawOffset"), new GUIContent("Yaw Offset"));
-            EditorGUILayout.PropertyField(stage.FindPropertyRelative("rollOffset"), new GUIContent("Roll Offset (Z)"));
-            EditorGUILayout.PropertyField(stage.FindPropertyRelative("fov"), new GUIContent("FOV"));
-        }
-
-        private static void DrawSimpleFromTo(SerializedProperty stage)
-        {
-            EditorGUILayout.LabelField("Simple From/To", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("From / To", EditorStyles.boldLabel);
 
             EditorGUILayout.LabelField("Position (Local)", EditorStyles.miniBoldLabel);
             EditorGUILayout.PropertyField(stage.FindPropertyRelative("positionFrom"), new GUIContent("From"));

@@ -1,13 +1,7 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace GASSample.Gameplay
 {
-    public enum CameraStageAuthoringMode
-    {
-        Curve = 0,
-        SimpleFromTo = 1
-    }
-
     [CreateAssetMenu(menuName = "GASSample/Ability/AbilityCameraClip", fileName = "AbilityCameraClip")]
     public class AbilityCameraClip : ScriptableObject
     {
@@ -27,38 +21,21 @@ namespace GASSample.Gameplay
         {
             [Min(0f)] public float duration;
 
-            [Header("Authoring")]
-            [Tooltip("LegacyCurves keeps the old curve workflow. SimpleFromTo is a value-driven workflow.")]
-            public CameraStageAuthoringMode authoringMode;
-
-            [Header("Legacy Curves - Position Offset (Local Space)")]
-            public AnimationCurve localOffsetX;
-            public AnimationCurve localOffsetY;
-            public AnimationCurve localOffsetZ;
-
-            [Header("Rotation Offset (Degrees)")]
-            public AnimationCurve pitchOffset;
-            public AnimationCurve yawOffset;
-            public AnimationCurve rollOffset;
-
-            [Header("Lens")]
-            public AnimationCurve fov;
-
-            [Header("FromTo - Position (Local Space)")]
+            [Header("Position (Local Space)")]
             public Vector3 positionFrom;
             public Vector3 positionTo;
             [Min(0f)] public float positionStartTime;
             [Min(0f)] public float positionEndTime;
             public AnimationCurve positionEase;
 
-            [Header("FromTo - Rotation (Degrees)")]
+            [Header("Rotation (Degrees)")]
             public Vector3 rotationFrom;
             public Vector3 rotationTo;
             [Min(0f)] public float rotationStartTime;
             [Min(0f)] public float rotationEndTime;
             public AnimationCurve rotationEase;
 
-            [Header("FromTo - Lens")]
+            [Header("Lens")]
             [Tooltip("Use base camera FOV as blend start value.")]
             public bool useBaseFovAsFrom;
             public float fovFrom;
@@ -84,43 +61,40 @@ namespace GASSample.Gameplay
                 var stage = stages[i];
                 stage.duration = Mathf.Max(0f, stage.duration);
 
-                if (stage.authoringMode == CameraStageAuthoringMode.SimpleFromTo)
+                stage.positionStartTime = Mathf.Clamp(stage.positionStartTime, 0f, stage.duration);
+                stage.positionEndTime = stage.positionEndTime <= 0f ? stage.duration : Mathf.Clamp(stage.positionEndTime, 0f, stage.duration);
+                if (stage.positionEndTime < stage.positionStartTime)
                 {
-                    stage.positionStartTime = Mathf.Clamp(stage.positionStartTime, 0f, stage.duration);
-                    stage.positionEndTime = stage.positionEndTime <= 0f ? stage.duration : Mathf.Clamp(stage.positionEndTime, 0f, stage.duration);
-                    if (stage.positionEndTime < stage.positionStartTime)
-                    {
-                        stage.positionEndTime = stage.positionStartTime;
-                    }
+                    stage.positionEndTime = stage.positionStartTime;
+                }
 
-                    stage.rotationStartTime = Mathf.Clamp(stage.rotationStartTime, 0f, stage.duration);
-                    stage.rotationEndTime = stage.rotationEndTime <= 0f ? stage.duration : Mathf.Clamp(stage.rotationEndTime, 0f, stage.duration);
-                    if (stage.rotationEndTime < stage.rotationStartTime)
-                    {
-                        stage.rotationEndTime = stage.rotationStartTime;
-                    }
+                stage.rotationStartTime = Mathf.Clamp(stage.rotationStartTime, 0f, stage.duration);
+                stage.rotationEndTime = stage.rotationEndTime <= 0f ? stage.duration : Mathf.Clamp(stage.rotationEndTime, 0f, stage.duration);
+                if (stage.rotationEndTime < stage.rotationStartTime)
+                {
+                    stage.rotationEndTime = stage.rotationStartTime;
+                }
 
-                    stage.fovStartTime = Mathf.Clamp(stage.fovStartTime, 0f, stage.duration);
-                    stage.fovEndTime = stage.fovEndTime <= 0f ? stage.duration : Mathf.Clamp(stage.fovEndTime, 0f, stage.duration);
-                    if (stage.fovEndTime < stage.fovStartTime)
-                    {
-                        stage.fovEndTime = stage.fovStartTime;
-                    }
+                stage.fovStartTime = Mathf.Clamp(stage.fovStartTime, 0f, stage.duration);
+                stage.fovEndTime = stage.fovEndTime <= 0f ? stage.duration : Mathf.Clamp(stage.fovEndTime, 0f, stage.duration);
+                if (stage.fovEndTime < stage.fovStartTime)
+                {
+                    stage.fovEndTime = stage.fovStartTime;
+                }
 
-                    if (stage.positionEase == null || stage.positionEase.length == 0)
-                    {
-                        stage.positionEase = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
-                    }
+                if (stage.positionEase == null || stage.positionEase.length == 0)
+                {
+                    stage.positionEase = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+                }
 
-                    if (stage.rotationEase == null || stage.rotationEase.length == 0)
-                    {
-                        stage.rotationEase = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
-                    }
+                if (stage.rotationEase == null || stage.rotationEase.length == 0)
+                {
+                    stage.rotationEase = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+                }
 
-                    if (stage.fovEase == null || stage.fovEase.length == 0)
-                    {
-                        stage.fovEase = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
-                    }
+                if (stage.fovEase == null || stage.fovEase.length == 0)
+                {
+                    stage.fovEase = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
                 }
 
                 stages[i] = stage;
@@ -173,37 +147,15 @@ namespace GASSample.Gameplay
             float stageNormalized = stageDuration > 0f ? Mathf.Clamp01(stageTime / stageDuration) : 1f;
             CameraStage stage = stages[stageIndex];
 
-            Vector3 localOffset;
-            Vector3 rotationEuler;
-            float fov;
+            float posAlpha = EvaluateTimeAlpha(stageTime, stageDuration, stage.positionStartTime, stage.positionEndTime, stage.positionEase);
+            float rotAlpha = EvaluateTimeAlpha(stageTime, stageDuration, stage.rotationStartTime, stage.rotationEndTime, stage.rotationEase);
+            float fovAlpha = EvaluateTimeAlpha(stageTime, stageDuration, stage.fovStartTime, stage.fovEndTime, stage.fovEase);
 
-            if (stage.authoringMode == CameraStageAuthoringMode.SimpleFromTo)
-            {
-                float posAlpha = EvaluateTimeAlpha(stageTime, stageDuration, stage.positionStartTime, stage.positionEndTime, stage.positionEase);
-                float rotAlpha = EvaluateTimeAlpha(stageTime, stageDuration, stage.rotationStartTime, stage.rotationEndTime, stage.rotationEase);
-                float fovAlpha = EvaluateTimeAlpha(stageTime, stageDuration, stage.fovStartTime, stage.fovEndTime, stage.fovEase);
-
-                localOffset = Vector3.LerpUnclamped(stage.positionFrom, stage.positionTo, posAlpha);
-                rotationEuler = Vector3.LerpUnclamped(stage.rotationFrom, stage.rotationTo, rotAlpha);
-
-                float fromFov = stage.useBaseFovAsFrom ? baseFov : stage.fovFrom;
-                float toFov = stage.useBaseFovAsTo ? baseFov : stage.fovTo;
-                fov = Mathf.LerpUnclamped(fromFov, toFov, fovAlpha);
-            }
-            else
-            {
-                float offsetX = stage.localOffsetX != null ? stage.localOffsetX.Evaluate(stageNormalized) : 0f;
-                float offsetY = stage.localOffsetY != null ? stage.localOffsetY.Evaluate(stageNormalized) : 0f;
-                float offsetZ = stage.localOffsetZ != null ? stage.localOffsetZ.Evaluate(stageNormalized) : 0f;
-                localOffset = new Vector3(offsetX, offsetY, offsetZ);
-
-                float pitch = stage.pitchOffset != null ? stage.pitchOffset.Evaluate(stageNormalized) : 0f;
-                float yaw = stage.yawOffset != null ? stage.yawOffset.Evaluate(stageNormalized) : 0f;
-                float roll = stage.rollOffset != null ? stage.rollOffset.Evaluate(stageNormalized) : 0f;
-                rotationEuler = new Vector3(pitch, yaw, roll);
-
-                fov = stage.fov != null ? stage.fov.Evaluate(stageNormalized) : baseFov;
-            }
+            Vector3 localOffset = Vector3.LerpUnclamped(stage.positionFrom, stage.positionTo, posAlpha);
+            Vector3 rotationEuler = Vector3.LerpUnclamped(stage.rotationFrom, stage.rotationTo, rotAlpha);
+            float fromFov = stage.useBaseFovAsFrom ? baseFov : stage.fovFrom;
+            float toFov = stage.useBaseFovAsTo ? baseFov : stage.fovTo;
+            float fov = Mathf.LerpUnclamped(fromFov, toFov, fovAlpha);
 
             sample = new CameraSample
             {

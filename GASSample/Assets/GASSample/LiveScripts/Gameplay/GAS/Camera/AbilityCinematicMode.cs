@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace GASSample.Gameplay
 {
@@ -93,36 +93,11 @@ namespace GASSample.Gameplay
 
             AbilityCameraClip.CameraStage stage = clip.stages[currentStageIndex];
             float duration = Mathf.Max(0f, stage.duration);
-            float t = duration > 0f ? Mathf.Clamp01(stageElapsed / duration) : 1f;
-
-            if (stage.authoringMode == CameraStageAuthoringMode.SimpleFromTo)
-            {
-                EvaluateFromToStage(stage, stageElapsed, duration, basePose.Fov);
-            }
-            else
-            {
-                EvaluateLegacyCurveStage(stage, t, basePose.Fov);
-            }
-
+            EvaluateStage(stage, stageElapsed, duration, basePose.Fov);
             return ComposePose(basePose);
         }
 
-        private void EvaluateLegacyCurveStage(AbilityCameraClip.CameraStage stage, float t, float baseFov)
-        {
-            float offsetX = stage.localOffsetX != null ? stage.localOffsetX.Evaluate(t) : 0f;
-            float offsetY = stage.localOffsetY != null ? stage.localOffsetY.Evaluate(t) : 0f;
-            float offsetZ = stage.localOffsetZ != null ? stage.localOffsetZ.Evaluate(t) : 0f;
-            currentLocalOffset = new Vector3(offsetX, offsetY, offsetZ);
-
-            float pitch = stage.pitchOffset != null ? stage.pitchOffset.Evaluate(t) : 0f;
-            float yaw = stage.yawOffset != null ? stage.yawOffset.Evaluate(t) : 0f;
-            float roll = stage.rollOffset != null ? stage.rollOffset.Evaluate(t) : 0f;
-            currentRotationOffset = Quaternion.Euler(pitch, yaw, roll);
-
-            currentFov = stage.fov != null ? stage.fov.Evaluate(t) : baseFov;
-        }
-
-        private void EvaluateFromToStage(AbilityCameraClip.CameraStage stage, float elapsed, float duration, float baseFov)
+        private void EvaluateStage(AbilityCameraClip.CameraStage stage, float elapsed, float duration, float baseFov)
         {
             float posAlpha = EvaluateTimeAlpha(elapsed, duration, stage.positionStartTime, stage.positionEndTime, stage.positionEase);
             float rotAlpha = EvaluateTimeAlpha(elapsed, duration, stage.rotationStartTime, stage.rotationEndTime, stage.rotationEase);
